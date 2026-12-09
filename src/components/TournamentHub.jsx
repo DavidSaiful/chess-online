@@ -8,6 +8,7 @@ import {
   Database,
   Flag,
   GitBranch,
+  Info,
   Link2,
   Play,
   Plus,
@@ -38,10 +39,30 @@ const TIME_OPTIONS = [
   { value: 0, label: 'Off' },
 ];
 
-function getRoundLabel(round, maxPlayers) {
-  const totalRounds = Math.log2(maxPlayers || 4);
-  if (round === totalRounds) return 'Final';
-  if (round === totalRounds - 1) return 'Semifinal';
+const CAPACITY_OPTIONS = [4, 6, 8, 10, 12, 16, 20];
+
+const FORMAT_INFO = {
+  bracket: {
+    title: 'Sistem Gugur (Knockout Bracket)',
+    summary:
+      'Peserta diacak ke dalam bagan 1 vs 1. Pemenang langsung melaju ke babak berikutnya hingga Final, sedangkan yang kalah langsung gugur.',
+    note: 'Cocok untuk turnamen resmi 4–20 peserta. Jika jumlah peserta tidak genap pangkat 2 (misal 6, 12, atau 20), peserta yang tersisa otomatis mendapat BYE ke babak berikutnya.',
+  },
+  arena: {
+    title: 'Sistem Arena (Klasemen Poin)',
+    summary:
+      'Semua peserta bebas bertanding berkali-kali melawan siapa saja yang siap di meja. Menang +2 poin, Remis +1 poin, Kalah 0 poin.',
+    note: 'Cocok untuk turnamen santai atau ramai-ramai (hingga 20 peserta). Peringkat #1 di Klasemen saat Host mengakhiri turnamen menjadi Juara.',
+  },
+};
+
+function getRoundLabel(round, totalRounds) {
+  const remaining = totalRounds - round;
+  if (remaining === 0) return 'Final';
+  if (remaining === 1) return 'Semifinal';
+  if (remaining === 2) return 'Perempat Final';
+  if (remaining === 3) return 'Babak 16 Besar';
+  if (remaining === 4) return 'Babak 32 Besar';
   return `Babak ${round}`;
 }
 
@@ -63,7 +84,7 @@ export default function TournamentHub({
   // Create tournament form
   const [tName, setTName] = useState('');
   const [tFormat, setTFormat] = useState('bracket'); // 'bracket' | 'arena'
-  const [tMaxPlayers, setTMaxPlayers] = useState(4);
+  const [tMaxPlayers, setTMaxPlayers] = useState(8);
   const [tTimeLimit, setTTimeLimit] = useState(10);
 
   // Join by code form
@@ -397,29 +418,56 @@ export default function TournamentHub({
                 </div>
               </div>
 
-              {tFormat === 'bracket' && (
-                <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+              {/* Format explanation box */}
+              <div
+                className={`rounded-xl border p-3 text-xs space-y-1 ${
+                  tFormat === 'bracket'
+                    ? 'border-emerald-500/30 bg-emerald-500/5 text-slate-300'
+                    : 'border-amber-500/30 bg-amber-500/5 text-slate-300'
+                }`}
+              >
+                <p
+                  className={`font-semibold flex items-center gap-1.5 ${
+                    tFormat === 'bracket' ? 'text-emerald-300' : 'text-amber-300'
+                  }`}
+                >
+                  <Info className="h-3.5 w-3.5 shrink-0" />
+                  <span>{FORMAT_INFO[tFormat].title}</span>
+                </p>
+                <p className="text-[11px] leading-relaxed text-slate-300">
+                  {FORMAT_INFO[tFormat].summary}
+                </p>
+                <p className="text-[11px] leading-relaxed text-slate-400">
+                  {FORMAT_INFO[tFormat].note}
+                </p>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                     Kapasitas Peserta
                   </label>
-                  <div className="grid grid-cols-2 gap-2">
-                    {[4, 8].map((n) => (
-                      <button
-                        key={n}
-                        type="button"
-                        onClick={() => setTMaxPlayers(n)}
-                        className={`rounded-xl py-2 text-xs font-semibold transition-colors cursor-pointer ${
-                          tMaxPlayers === n
-                            ? 'bg-slate-700 text-emerald-300 ring-1 ring-emerald-500/40'
-                            : 'bg-[#0e1015] text-slate-400 hover:text-slate-200'
-                        }`}
-                      >
-                        {n} Pemain
-                      </button>
-                    ))}
-                  </div>
+                  <span className="text-[11px] font-mono-chess font-semibold text-emerald-300">
+                    Maks. {tMaxPlayers} Pemain
+                  </span>
                 </div>
-              )}
+                <div className="grid grid-cols-4 sm:grid-cols-7 lg:grid-cols-4 gap-1.5">
+                  {CAPACITY_OPTIONS.map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      onClick={() => setTMaxPlayers(n)}
+                      className={`rounded-lg py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                        tMaxPlayers === n
+                          ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/50'
+                          : 'bg-[#0e1015] text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {n}
+                    </button>
+                  ))}
+                </div>
+              </div>
 
               <div>
                 <label className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
@@ -542,9 +590,7 @@ export default function TournamentHub({
                             </span>
                             <span className="inline-flex items-center gap-1">
                               <Users className="h-3 w-3" />
-                              {count}
-                              {t.format === 'bracket' ? `/${t.maxPlayers}` : ''}{' '}
-                              peserta
+                              {count}/{t.maxPlayers || 20} peserta
                             </span>
                             <span className="inline-flex items-center gap-1">
                               <Clock className="h-3 w-3" />
@@ -726,7 +772,10 @@ export default function TournamentHub({
                   {bracketRounds.map(([roundNum, roundMatches]) => (
                     <div key={roundNum} className="w-72 space-y-3">
                       <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-400 px-1">
-                        {getRoundLabel(roundNum, selectedTournament.maxPlayers)}
+                        {getRoundLabel(
+                          roundNum,
+                          selectedTournament.totalRounds || bracketRounds.length
+                        )}
                       </h4>
                       <div className="space-y-3">
                         {roundMatches.map((m) => {

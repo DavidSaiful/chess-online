@@ -171,7 +171,7 @@ export default function Lobby({
                 </span>
               </div>
               <p className="text-xs text-slate-400 mt-0.5">
-                Buat atau ikuti turnamen terbuka format <strong>Knockout Bracket (4/8 Pemain)</strong> maupun <strong>Arena Klasemen Poin</strong> secara real-time.
+                Buat atau ikuti turnamen terbuka format <strong>Knockout Bracket</strong> maupun <strong>Arena Klasemen Poin</strong> hingga <strong>20 peserta</strong> secara real-time.
               </p>
             </div>
           </div>

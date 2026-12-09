@@ -237,7 +237,7 @@ async function writeTournament(tournamentId, data) {
 export async function createTournament({
   name,
   format = 'bracket',
-  maxPlayers = 4,
+  maxPlayers = 8,
   turnTimeLimit = 10,
   host,
 }) {
@@ -247,7 +247,7 @@ export async function createTournament({
     id,
     name: name.trim() || `Open Turnamen ${id}`,
     format, // 'bracket' | 'arena'
-    maxPlayers: format === 'bracket' ? maxPlayers : 32,
+    maxPlayers: Math.min(20, Math.max(2, Number(maxPlayers) || 8)),
     turnTimeLimit,
     status: format === 'arena' ? 'active' : 'open',
     hostId: host.id,
@@ -327,7 +327,8 @@ export async function joinTournament(rawId, player) {
 }
 
 /**
- * Generate full single-elimination bracket tree (4 or 8 slots) with automatic BYE advancement.
+ * Generate full single-elimination bracket tree (supports 2 up to 20+ players)
+ * with fair, standard BYE distribution (no empty double-BYE matches).
  */
 export async function startBracketTournament(tournamentId) {
   const tournament = await readTournamentOnce(tournamentId);
@@ -341,8 +342,8 @@ export async function startBracketTournament(tournamentId) {
 
   // Shuffle players fairly
   const shuffled = [...playerList].sort(() => Math.random() - 0.5);
-  const bracketSize = shuffled.length <= 4 ? 4 : 8;
-  const totalRounds = Math.log2(bracketSize); // 2 for 4 players, 3 for 8 players
+  const totalRounds = Math.max(1, Math.ceil(Math.log2(shuffled.length)));
+  const bracketSize = Math.pow(2, totalRounds); // 2, 4, 8, 16, or 32
   const matches = {};
 
   // Build empty tree for all rounds
@@ -378,12 +379,15 @@ export async function startBracketTournament(tournamentId) {
     }
   }
 
-  // Seed Round 1 matches
+  // Standard BYE distribution:
+  // Put first round1Count players in white slots 0..round1Count-1,
+  // then remaining players in black slots 0..(N - round1Count - 1).
+  // Every Round-1 match has at least 1 player; single-player matches auto-advance via BYE.
   const round1Count = bracketSize / 2;
   for (let slot = 0; slot < round1Count; slot++) {
     const m = matches[`m-r1-${slot}`];
-    const p1 = shuffled[slot * 2] || null;
-    const p2 = shuffled[slot * 2 + 1] || null;
+    const p1 = shuffled[slot] || null;
+    const p2 = shuffled[round1Count + slot] || null;
 
     if (p1) {
       m.whiteId = p1.id;
@@ -397,7 +401,6 @@ export async function startBracketTournament(tournamentId) {
     if (p1 && p2) {
       m.status = 'playing';
     } else if (p1 && !p2) {
-      // Auto-BYE for p1
       m.status = 'finished';
       m.winner = 'w';
       m.winnerId = p1.id;
@@ -423,7 +426,8 @@ export async function startBracketTournament(tournamentId) {
   }
 
   tournament.status = 'active';
-  tournament.maxPlayers = bracketSize;
+  tournament.bracketSize = bracketSize;
+  tournament.totalRounds = totalRounds;
   tournament.matches = matches;
 
   await writeTournament(tournamentId, tournament);
