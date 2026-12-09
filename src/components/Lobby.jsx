@@ -11,6 +11,7 @@ import {
   Loader2,
   Radio,
   Sparkles,
+  Trophy,
   Users,
   Wifi,
 } from 'lucide-react';
@@ -56,6 +57,7 @@ export default function Lobby({
   onCreateOnlineRoom,
   onJoinOnlineRoom,
   onCancelOnline,
+  onOpenTournament,
 }) {
   const [joinInput, setJoinInput] = useState(initialJoinCode);
   const [hostColor, setHostColor] = useState('w');
@@ -152,6 +154,37 @@ export default function Lobby({
             </button>
           </div>
         )}
+
+        {/* Open Tournament Spotlight Banner */}
+        <div className="rounded-2xl border border-amber-500/35 bg-gradient-to-r from-[#1a1814] via-[#171922] to-[#141920] p-5 flex flex-col sm:flex-row items-center justify-between gap-4 shadow-xl shadow-black/30">
+          <div className="flex items-center gap-4 text-center sm:text-left">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/35">
+              <Trophy className="h-6 w-6" />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
+                <h3 className="text-base sm:text-lg font-bold text-slate-100">
+                  Open Turnamen Online
+                </h3>
+                <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-semibold text-amber-300">
+                  Firebase Realtime DB
+                </span>
+              </div>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Buat atau ikuti turnamen terbuka format <strong>Knockout Bracket (4/8 Pemain)</strong> maupun <strong>Arena Klasemen Poin</strong> secara real-time.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenTournament}
+            className="w-full sm:w-auto shrink-0 inline-flex items-center justify-center gap-2 rounded-xl bg-amber-400 px-5 py-2.5 text-sm font-bold text-slate-950 hover:bg-amber-300 transition-colors cursor-pointer"
+          >
+            <Trophy className="h-4 w-4" />
+            <span>Buka Turnamen</span>
+            <ArrowRight className="h-4 w-4" />
+          </button>
+        </div>
 
         {/* Mode Cards Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">

@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "chess.js": "^1.4.0",
+    "firebase": "^13.4.0",
     "lucide-react": "^0.511.0",
     "peerjs": "^1.5.5",
     "react": "^19.1.0",

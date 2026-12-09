@@ -5,12 +5,14 @@ import {
   Clock,
   Copy,
   Cpu,
+  Flag,
   FlipVertical2,
   Globe,
   Link2,
   LogOut,
   PlusCircle,
   Sparkles,
+  Trophy,
   Undo2,
   Users,
   Wifi,
@@ -32,6 +34,7 @@ export default function Sidebar({
   onPlayerColorChange,
   isAiThinking,
   multiplayer,
+  tournamentMatch,
   syncNotice,
   turnTimeLimit = 0,
   captured,
@@ -43,6 +46,8 @@ export default function Sidebar({
   onUndo,
   onFlipBoard,
   onBackToLobby,
+  onBackToTournament,
+  onResignTournament,
 }) {
   const [copiedField, setCopiedField] = useState(null);
 
@@ -71,9 +76,11 @@ export default function Sidebar({
   };
 
   const isOnline = gameMode === 'online';
+  const isTournament = gameMode === 'tournament';
+  const isCompetitiveOnline = isOnline || isTournament;
   const isOnlineConnected = multiplayer?.status === 'connected';
   const isOnlineDisconnected = multiplayer?.status === 'disconnected';
-  const isMyOnlineTurn = isOnline && turn === playerColor;
+  const isMyOnlineTurn = isCompetitiveOnline && turn === playerColor;
 
   return (
     <aside className="w-full lg:w-[360px] xl:w-[380px] shrink-0 flex flex-col gap-3.5">
@@ -110,13 +117,19 @@ export default function Sidebar({
                           ? 'Sulit'
                           : 'Sedang'
                     }) mengevaluasi langkah`
-                  : isOnline && !status.isOver
-                    ? isOnlineConnected
-                      ? isMyOnlineTurn
+                  : isTournament && !status.isOver
+                    ? tournamentMatch?.status === 'waiting'
+                      ? 'Menunggu lawan bergabung ke meja…'
+                      : isMyOnlineTurn
                         ? 'Giliran Anda melangkah'
                         : 'Menunggu langkah lawan…'
-                      : 'Koneksi lawan terputus'
-                    : status.subtitle}
+                    : isOnline && !status.isOver
+                      ? isOnlineConnected
+                        ? isMyOnlineTurn
+                          ? 'Giliran Anda melangkah'
+                          : 'Menunggu langkah lawan…'
+                        : 'Koneksi lawan terputus'
+                      : status.subtitle}
               </p>
             </div>
           </div>
@@ -140,8 +153,59 @@ export default function Sidebar({
         )}
       </div>
 
-      {/* Online Room Panel OR Local/AI Mode Switcher */}
-      {isOnline ? (
+      {/* Tournament Panel OR Online Room Panel OR Local/AI Mode Switcher */}
+      {isTournament ? (
+        <div className="rounded-xl border border-amber-500/35 bg-[#14171f] p-3.5 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-300 min-w-0">
+              <Trophy className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">
+                {tournamentMatch?.tournamentName || 'Pertandingan Turnamen'}
+              </span>
+            </div>
+            <span className="shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
+              {tournamentMatch?.status === 'waiting'
+                ? 'Menunggu'
+                : status.isOver
+                  ? 'Selesai'
+                  : 'Live'}
+            </span>
+          </div>
+
+          <div className="rounded-lg bg-[#0f1117] border border-slate-800/80 px-3 py-2 text-xs text-slate-300">
+            <p className="font-semibold truncate">
+              ♔ {tournamentMatch?.whiteName || '…'} vs ♚{' '}
+              {tournamentMatch?.blackName || 'Menunggu lawan…'}
+            </p>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              Anda bermain sebagai {playerColor === 'w' ? 'Putih' : 'Hitam'}
+              {turnTimeLimit > 0 ? ` • ${turnTimeLimit} dtk/langkah` : ''}
+            </p>
+          </div>
+
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={onBackToTournament}
+              className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-[#0f1117] py-1.5 text-xs font-medium text-slate-300 hover:border-amber-500/50 hover:text-amber-200 transition-colors cursor-pointer"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span>Bagan / Klasemen</span>
+            </button>
+            {!status.isOver && tournamentMatch?.status === 'playing' && (
+              <button
+                type="button"
+                onClick={onResignTournament}
+                className="inline-flex items-center justify-center gap-1 rounded-lg border border-rose-500/35 bg-rose-500/10 px-3 py-1.5 text-xs font-semibold text-rose-300 hover:bg-rose-500/20 transition-colors cursor-pointer"
+                title="Menyerah di pertandingan ini"
+              >
+                <Flag className="h-3.5 w-3.5" />
+                <span>Menyerah</span>
+              </button>
+            )}
+          </div>
+        </div>
+      ) : isOnline ? (
         <div className="rounded-xl border border-emerald-500/30 bg-[#14171f] p-3.5 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
@@ -302,8 +366,8 @@ export default function Sidebar({
         </div>
       )}
 
-      {/* Control Buttons: hide Reset & Undo during Online match */}
-      {isOnline ? (
+      {/* Control Buttons: hide Reset & Undo during Online & Tournament matches */}
+      {isCompetitiveOnline ? (
         <div className="flex items-center gap-2">
           <button
             type="button"

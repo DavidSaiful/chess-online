@@ -8,6 +8,7 @@ export default function GameOverModal({
   showLichessAnalysis = false,
   pgn = '',
   fen = '',
+  primaryActionLabel = 'Main Lagi',
 }) {
   if (!status?.isOver) return null;
 
@@ -64,7 +65,7 @@ export default function GameOverModal({
               className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 hover:bg-emerald-400 transition-colors cursor-pointer"
             >
               <RotateCcw className="h-4 w-4" />
-              <span>Main Lagi</span>
+              <span>{primaryActionLabel}</span>
             </button>
           </div>
         </div>

@@ -117,11 +117,19 @@ export default function ChessBoardArea({
   captured,
   turnTimeLimit = 0,
   timeLeft = 0,
+  tournamentMatch = null,
 }) {
   const topColor = boardOrientation === 'white' ? 'b' : 'w';
   const bottomColor = boardOrientation === 'white' ? 'w' : 'b';
 
   const getPlayerLabel = (color) => {
+    if (gameMode === 'tournament' && tournamentMatch) {
+      const name =
+        color === 'w'
+          ? tournamentMatch.whiteName || 'Menunggu…'
+          : tournamentMatch.blackName || 'Menunggu lawan…';
+      return color === playerColor ? `${name} (Anda)` : name;
+    }
     if (gameMode === 'online') {
       return color === playerColor ? 'Anda (Online)' : 'Lawan Online';
     }
@@ -139,7 +147,7 @@ export default function ChessBoardArea({
 
   const isColorAi = (color) => gameMode === 'ai' && color !== playerColor;
   const isColorOnlineOpponent = (color) =>
-    gameMode === 'online' && color !== playerColor;
+    (gameMode === 'online' || gameMode === 'tournament') && color !== playerColor;
 
   const boardOptions = {
     id: 'grandmaster-dark-board',

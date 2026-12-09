@@ -1,39 +1,57 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
-import { Crown, Github, Home, Wifi } from 'lucide-react';
+import { Crown, Github, Home, Trophy, Wifi } from 'lucide-react';
 import ChessBoardArea from './components/ChessBoardArea';
 import Sidebar from './components/Sidebar';
 import GameOverModal from './components/GameOverModal';
 import Lobby from './components/Lobby';
+import TournamentHub from './components/TournamentHub';
 import { getBestMove } from './engine/chessAI';
 import { normalizeRoomCode, useMultiplayer } from './hooks/useMultiplayer';
+import {
+  finishTournamentMatch,
+  normalizeTournamentId,
+  submitTournamentMove,
+  subscribeMatch,
+} from './services/tournamentService';
 import {
   findKingSquare,
   getCapturedPieces,
   getGameStatus,
 } from './utils/chessHelpers';
 
-function getInitialRoomFromUrl() {
-  if (typeof window === 'undefined') return '';
+function getInitialUrlParams() {
+  if (typeof window === 'undefined') return { room: '', tournament: '' };
   const params = new URLSearchParams(window.location.search);
-  return normalizeRoomCode(params.get('room') || '');
+  return {
+    room: normalizeRoomCode(params.get('room') || ''),
+    tournament: normalizeTournamentId(params.get('tournament') || ''),
+  };
 }
 
 export default function App() {
   const gameRef = useRef(new Chess());
   const [gameVersion, setGameVersion] = useState(0);
 
-  const [view, setView] = useState('lobby'); // 'lobby' | 'game'
-  const [initialRoomCode] = useState(() => getInitialRoomFromUrl());
+  const [initialParams] = useState(() => getInitialUrlParams());
+  const [view, setView] = useState(() =>
+    initialParams.tournament ? 'tournament' : 'lobby'
+  ); // 'lobby' | 'tournament' | 'game'
 
-  const [gameMode, setGameMode] = useState('local'); // 'local' | 'ai' | 'online'
-  const [aiDifficulty, setAiDifficulty] = useState('medium'); // 'easy' | 'medium' | 'hard'
-  const [playerColor, setPlayerColor] = useState('w'); // 'w' | 'b'
-  const [boardOrientation, setBoardOrientation] = useState('white'); // 'white' | 'black'
+  const [activeTournamentId, setActiveTournamentId] = useState(
+    () => initialParams.tournament || ''
+  );
+  const [tournamentMatch, setTournamentMatch] = useState(null);
 
-  const [turnTimeLimit, setTurnTimeLimit] = useState(0); // 0 (off) | 5 | 10 | 15 seconds
+  const [gameMode, setGameMode] = useState('local'); // 'local' | 'ai' | 'online' | 'tournament'
+  const [aiDifficulty, setAiDifficulty] = useState('medium');
+  const [playerColor, setPlayerColor] = useState('w');
+  const [boardOrientation, setBoardOrientation] = useState('white');
+
+  const [turnTimeLimit, setTurnTimeLimit] = useState(0); // 0 (off) | 5 | 10 | 15
   const [timeLeft, setTimeLeft] = useState(0);
-  const [timedOutColor, setTimedOutColor] = useState(null); // 'w' | 'b' | null
+  const [timedOutColor, setTimedOutColor] = useState(null);
+  const [resignedColor, setResignedColor] = useState(null);
 
   const [selectedSquare, setSelectedSquare] = useState(null);
   const [validMoves, setValidMoves] = useState([]);
@@ -48,6 +66,11 @@ export default function App() {
   const lastMoveRef = useRef(null);
   const noticeTimerRef = useRef(null);
   const sendMessageRef = useRef(() => false);
+  const tournamentMatchRef = useRef(null);
+
+  useEffect(() => {
+    tournamentMatchRef.current = tournamentMatch;
+  }, [tournamentMatch]);
 
   const showNotice = useCallback((text) => {
     setSyncNotice(text);
@@ -73,6 +96,7 @@ export default function App() {
       setPendingPromotion(null);
       setIsAiThinking(false);
       setTimedOutColor(null);
+      setResignedColor(null);
       setShowGameOverModal(false);
       setTimeLeft(limit);
       syncGame();
@@ -80,7 +104,66 @@ export default function App() {
     [syncGame]
   );
 
-  // Handle incoming real-time PeerJS messages
+  // Subscribe to active Tournament Match in real-time (Firebase / Local DB)
+  useEffect(() => {
+    if (view !== 'game' || gameMode !== 'tournament' || !tournamentMatch?.tournamentId || !tournamentMatch?.matchId) {
+      return;
+    }
+
+    const unsub = subscribeMatch(
+      tournamentMatch.tournamentId,
+      tournamentMatch.matchId,
+      (remoteMatch) => {
+        if (!remoteMatch) return;
+
+        setTournamentMatch((prev) =>
+          prev
+            ? {
+                ...prev,
+                whiteName: remoteMatch.whiteName,
+                blackName: remoteMatch.blackName,
+                status: remoteMatch.status,
+                winner: remoteMatch.winner,
+                endReason: remoteMatch.endReason,
+              }
+            : prev
+        );
+
+        // Sync board position if remote FEN differs from local FEN
+        if (remoteMatch.fen && remoteMatch.fen !== gameRef.current.fen()) {
+          const nextChess = new Chess();
+          if (remoteMatch.pgn) {
+            try {
+              nextChess.loadPgn(remoteMatch.pgn);
+            } catch {
+              nextChess.load(remoteMatch.fen);
+            }
+          } else {
+            nextChess.load(remoteMatch.fen);
+          }
+          gameRef.current = nextChess;
+          lastMoveRef.current = remoteMatch.lastMove || null;
+          setLastMove(remoteMatch.lastMove || null);
+          setTimeLeft(turnTimeLimitRef.current);
+          syncGame();
+        }
+
+        // Sync remote finish (timeout or resign)
+        if (remoteMatch.status === 'finished') {
+          if (remoteMatch.endReason === 'timeout' && remoteMatch.winner) {
+            setTimedOutColor(remoteMatch.winner === 'w' ? 'b' : 'w');
+            setTimeLeft(0);
+          } else if (remoteMatch.endReason === 'resign' && remoteMatch.winner) {
+            setResignedColor(remoteMatch.winner === 'w' ? 'b' : 'w');
+          }
+        }
+      }
+    );
+
+    return () => unsub?.();
+  }, [view, gameMode, tournamentMatch?.tournamentId, tournamentMatch?.matchId, syncGame]);
+
+  // Handle incoming real-time PeerJS messages (1v1 direct room)
   const handleRemoteMessage = useCallback(
     (msg) => {
       if (!msg?.type) return;
@@ -104,6 +187,7 @@ export default function App() {
         setTurnTimeLimit(syncedLimit);
         setTimeLeft(syncedLimit);
         setTimedOutColor(null);
+        setResignedColor(null);
         setPlayerColor(guestColor);
         setBoardOrientation(guestColor === 'w' ? 'white' : 'black');
         lastMoveRef.current = msg.lastMove || null;
@@ -186,6 +270,7 @@ export default function App() {
         setBoardOrientation(myColor === 'w' ? 'white' : 'black');
         setTimeLeft(limit);
         setTimedOutColor(null);
+        setResignedColor(null);
         setGameMode('online');
         setView('game');
         showNotice(
@@ -221,9 +306,21 @@ export default function App() {
   const fen = game.fen();
   const turn = game.turn();
   const isBoardGameOver = game.isGameOver();
-  const isGameOver = isBoardGameOver || Boolean(timedOutColor);
+  const isGameOver = isBoardGameOver || Boolean(timedOutColor) || Boolean(resignedColor);
 
   const status = useMemo(() => {
+    if (resignedColor) {
+      const winner = resignedColor === 'w' ? 'Hitam' : 'Putih';
+      const loser = resignedColor === 'w' ? 'Putih' : 'Hitam';
+      return {
+        isOver: true,
+        title: `${winner} Menang!`,
+        subtitle: `${loser} menyatakan menyerah`,
+        winner: resignedColor === 'w' ? 'b' : 'w',
+        badge: 'Menyerah',
+        tone: 'emerald',
+      };
+    }
     if (timedOutColor) {
       const winner = timedOutColor === 'w' ? 'Hitam' : 'Putih';
       const loser = timedOutColor === 'w' ? 'Putih' : 'Hitam';
@@ -237,7 +334,7 @@ export default function App() {
       };
     }
     return getGameStatus(game);
-  }, [gameVersion, timedOutColor]);
+  }, [gameVersion, timedOutColor, resignedColor]);
 
   const history = useMemo(() => game.history({ verbose: true }), [gameVersion]);
   const captured = useMemo(() => getCapturedPieces(game), [gameVersion]);
@@ -248,7 +345,9 @@ export default function App() {
       ? true
       : gameMode === 'ai'
         ? turn === playerColor
-        : multiplayer.status === 'connected' && turn === playerColor;
+        : gameMode === 'online'
+          ? multiplayer.status === 'connected' && turn === playerColor
+          : tournamentMatch?.status === 'playing' && turn === playerColor;
 
   // Per-turn countdown timer (5s / 10s / 15s)
   useEffect(() => {
@@ -256,6 +355,7 @@ export default function App() {
     if (turnTimeLimit <= 0) return;
     if (isGameOver) return;
     if (gameMode === 'online' && multiplayer.status !== 'connected') return;
+    if (gameMode === 'tournament' && tournamentMatch?.status !== 'playing') return;
 
     const turnStartedAt = Date.now();
     setTimeLeft(turnTimeLimit);
@@ -269,8 +369,22 @@ export default function App() {
         clearInterval(interval);
         const loser = gameRef.current.turn();
         setTimedOutColor(loser);
+
         if (gameMode === 'online' && loser === playerColor) {
           sendMessageRef.current({ type: 'timeout', loserColor: loser });
+        } else if (
+          gameMode === 'tournament' &&
+          loser === playerColor &&
+          tournamentMatchRef.current
+        ) {
+          finishTournamentMatch(
+            tournamentMatchRef.current.tournamentId,
+            tournamentMatchRef.current.matchId,
+            {
+              winner: loser === 'w' ? 'b' : 'w',
+              endReason: 'timeout',
+            }
+          );
         }
       }
     }, 100);
@@ -283,10 +397,10 @@ export default function App() {
     isGameOver,
     gameMode,
     multiplayer.status,
+    tournamentMatch?.status,
     playerColor,
   ]);
 
-  // Show game over modal automatically when game ends
   useEffect(() => {
     if (view === 'game' && status.isOver) {
       setShowGameOverModal(true);
@@ -295,7 +409,7 @@ export default function App() {
     }
   }, [status.isOver, view]);
 
-  // Execute a local move and broadcast if in Online mode
+  // Execute a local move and broadcast to PeerJS or Tournament Firebase DB
   const executeMove = useCallback(
     (from, to, promotion = 'q', broadcast = true) => {
       try {
@@ -317,6 +431,23 @@ export default function App() {
             san: move.san,
             fen: gameRef.current.fen(),
           });
+        } else if (broadcast && gameMode === 'tournament' && tournamentMatchRef.current) {
+          const { tournamentId, matchId } = tournamentMatchRef.current;
+          submitTournamentMove(tournamentId, matchId, {
+            fen: gameRef.current.fen(),
+            pgn: gameRef.current.pgn(),
+            lastMove: lm,
+            turn: gameRef.current.turn(),
+          });
+
+          // If move ended the game (checkmate or draw), record result in tournament DB
+          if (gameRef.current.isGameOver()) {
+            const resultStatus = getGameStatus(gameRef.current);
+            finishTournamentMatch(tournamentId, matchId, {
+              winner: resultStatus.winner || 'draw',
+              endReason: gameRef.current.isCheckmate() ? 'checkmate' : 'draw',
+            });
+          }
         }
         return true;
       } catch {
@@ -326,7 +457,7 @@ export default function App() {
     [syncGame, gameMode, multiplayer]
   );
 
-  // Trigger AI move when it's computer's turn
+  // Trigger AI move
   useEffect(() => {
     if (view !== 'game' || gameMode !== 'ai') return;
     if (isGameOver) return;
@@ -435,6 +566,11 @@ export default function App() {
   };
 
   const handleNewGame = useCallback(() => {
+    if (gameMode === 'tournament') {
+      setShowGameOverModal(false);
+      setView('tournament');
+      return;
+    }
     resetLocalBoard();
     if (gameMode === 'online' && multiplayer.status === 'connected') {
       multiplayer.sendMessage({
@@ -446,7 +582,7 @@ export default function App() {
   }, [resetLocalBoard, gameMode, multiplayer, showNotice]);
 
   const handleUndo = useCallback(() => {
-    if (isAiThinking || gameMode === 'online') return;
+    if (isAiThinking || gameMode === 'online' || gameMode === 'tournament') return;
     const hist = gameRef.current.history();
     if (hist.length === 0) return;
 
@@ -469,6 +605,7 @@ export default function App() {
     setLastMove(lm);
     setPendingPromotion(null);
     setTimedOutColor(null);
+    setResignedColor(null);
     setTimeLeft(turnTimeLimitRef.current);
     syncGame();
   }, [gameMode, playerColor, isAiThinking, syncGame]);
@@ -499,7 +636,7 @@ export default function App() {
     [playerColor, view, resetLocalBoard]
   );
 
-  // Lobby entry handlers
+  // Lobby & Tournament entry handlers
   const handleStartLocal = useCallback(
     (timeLimit = 0) => {
       multiplayer.leaveRoom();
@@ -547,14 +684,81 @@ export default function App() {
     [multiplayer, resetLocalBoard]
   );
 
+  const handleEnterTournamentMatch = useCallback(
+    (tournament, match, player) => {
+      multiplayer.leaveRoom();
+      const myColor = match.whiteId === player.id ? 'w' : 'b';
+      const limit = tournament.turnTimeLimit || 0;
+
+      const chess = new Chess();
+      if (match.pgn) {
+        try {
+          chess.loadPgn(match.pgn);
+        } catch {
+          if (match.fen) chess.load(match.fen);
+        }
+      } else if (match.fen) {
+        chess.load(match.fen);
+      }
+
+      gameRef.current = chess;
+      lastMoveRef.current = match.lastMove || null;
+      turnTimeLimitRef.current = limit;
+
+      setTurnTimeLimit(limit);
+      setTimeLeft(limit);
+      setTimedOutColor(null);
+      setResignedColor(null);
+      setLastMove(match.lastMove || null);
+      setPendingPromotion(null);
+      setPlayerColor(myColor);
+      setBoardOrientation(myColor === 'w' ? 'white' : 'black');
+      setGameMode('tournament');
+      setActiveTournamentId(tournament.id);
+      setTournamentMatch({
+        tournamentId: tournament.id,
+        tournamentName: tournament.name,
+        matchId: match.id,
+        whiteName: match.whiteName,
+        blackName: match.blackName,
+        status: match.status,
+        winner: match.winner,
+        endReason: match.endReason,
+      });
+      syncGame();
+      setView('game');
+    },
+    [multiplayer, syncGame]
+  );
+
+  const handleResignTournament = useCallback(async () => {
+    if (!tournamentMatchRef.current) return;
+    setResignedColor(playerColor);
+    await finishTournamentMatch(
+      tournamentMatchRef.current.tournamentId,
+      tournamentMatchRef.current.matchId,
+      {
+        winner: playerColor === 'w' ? 'b' : 'w',
+        endReason: 'resign',
+      }
+    );
+  }, [playerColor]);
+
   const handleBackToLobby = useCallback(() => {
     multiplayer.leaveRoom();
     setSyncNotice('');
     setTimedOutColor(null);
+    setResignedColor(null);
+    setTournamentMatch(null);
     setView('lobby');
-    if (typeof window !== 'undefined' && window.location.search.includes('room=')) {
+    if (
+      typeof window !== 'undefined' &&
+      (window.location.search.includes('room=') ||
+        window.location.search.includes('tournament='))
+    ) {
       const url = new URL(window.location.href);
       url.searchParams.delete('room');
+      url.searchParams.delete('tournament');
       window.history.replaceState({}, '', url.toString());
     }
   }, [multiplayer]);
@@ -604,11 +808,13 @@ export default function App() {
   }, [lastMove, selectedSquare, validMoves, gameVersion]);
 
   const modeBadgeLabel =
-    gameMode === 'online'
-      ? `Online • ${multiplayer.roomCode}`
-      : gameMode === 'ai'
-        ? 'Mode: Lawan AI'
-        : 'Mode: 1 Perangkat';
+    gameMode === 'tournament'
+      ? `Turnamen • ${tournamentMatch?.tournamentId || ''}`
+      : gameMode === 'online'
+        ? `Online • ${multiplayer.roomCode}`
+        : gameMode === 'ai'
+          ? 'Mode: Lawan AI'
+          : 'Mode: 1 Perangkat';
 
   return (
     <div className="min-h-screen flex flex-col bg-[#0e1014] text-slate-100">
@@ -617,9 +823,9 @@ export default function App() {
         <div className="mx-auto max-w-6xl px-4 sm:px-6 h-14 flex items-center justify-between">
           <button
             type="button"
-            onClick={view === 'game' ? handleBackToLobby : undefined}
+            onClick={view !== 'lobby' ? handleBackToLobby : undefined}
             className={`flex items-center gap-2.5 text-left ${
-              view === 'game' ? 'cursor-pointer group' : 'cursor-default'
+              view !== 'lobby' ? 'cursor-pointer group' : 'cursor-default'
             }`}
           >
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-400 ring-1 ring-emerald-500/30 group-hover:bg-emerald-500/25 transition-colors">
@@ -630,50 +836,67 @@ export default function App() {
                 Grandmaster Dark
               </h1>
               <p className="text-[11px] text-slate-400 hidden sm:block mt-0.5">
-                Papan Catur Online • AI, Lokal &amp; WebRTC Multiplayer
+                Papan Catur Online • AI, Multiplayer &amp; Open Turnamen
               </p>
             </div>
           </button>
 
           <div className="flex items-center gap-2 text-xs text-slate-400">
             {view === 'game' && (
-              <>
-                <span className="hidden md:inline-flex items-center gap-1.5 rounded-full border border-slate-800 bg-[#151922] px-3 py-1 text-[11px] text-slate-300">
-                  {gameMode === 'online' ? (
-                    <Wifi className="h-3 w-3 text-emerald-400" />
-                  ) : (
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                  )}
-                  {modeBadgeLabel}
-                </span>
-                <button
-                  type="button"
-                  onClick={handleBackToLobby}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-[#151922] px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:border-emerald-500/50 hover:text-white transition-colors cursor-pointer"
-                >
-                  <Home className="h-3.5 w-3.5 text-emerald-400" />
-                  <span>Lobi</span>
-                </button>
-              </>
+              <span className="hidden md:inline-flex items-center gap-1.5 rounded-full border border-slate-800 bg-[#151922] px-3 py-1 text-[11px] text-slate-300">
+                {gameMode === 'tournament' ? (
+                  <Trophy className="h-3 w-3 text-amber-400" />
+                ) : gameMode === 'online' ? (
+                  <Wifi className="h-3 w-3 text-emerald-400" />
+                ) : (
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                )}
+                {modeBadgeLabel}
+              </span>
             )}
+
+            {view !== 'tournament' && (
+              <button
+                type="button"
+                onClick={() => {
+                  multiplayer.leaveRoom();
+                  setView('tournament');
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-1.5 text-xs font-semibold text-amber-300 hover:bg-amber-500/20 transition-colors cursor-pointer"
+              >
+                <Trophy className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Turnamen</span>
+              </button>
+            )}
+
+            {view !== 'lobby' && (
+              <button
+                type="button"
+                onClick={handleBackToLobby}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-[#151922] px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:border-emerald-500/50 hover:text-white transition-colors cursor-pointer"
+              >
+                <Home className="h-3.5 w-3.5 text-emerald-400" />
+                <span>Lobi</span>
+              </button>
+            )}
+
             <a
-              href="https://github.com"
+              href="https://github.com/DavidSaiful/chess-online"
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-[#151922] px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:border-slate-700 hover:text-white transition-colors"
-              title="Siap di-deploy ke GitHub Pages"
+              className="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-[#151922] px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:border-slate-700 hover:text-white transition-colors"
+              title="Repositori GitHub"
             >
               <Github className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">GitHub Pages</span>
             </a>
           </div>
         </div>
       </header>
 
-      {/* Main Content: Lobby or Chess Game */}
+      {/* Main Content */}
       {view === 'lobby' ? (
         <Lobby
-          initialJoinCode={initialRoomCode}
+          initialJoinCode={initialParams.room}
           aiDifficulty={aiDifficulty}
           onDifficultyChange={setAiDifficulty}
           playerColor={playerColor}
@@ -684,6 +907,15 @@ export default function App() {
           onCreateOnlineRoom={handleCreateOnlineRoom}
           onJoinOnlineRoom={handleJoinOnlineRoom}
           onCancelOnline={multiplayer.leaveRoom}
+          onOpenTournament={() => setView('tournament')}
+        />
+      ) : view === 'tournament' ? (
+        <TournamentHub
+          initialTournamentId={initialParams.tournament}
+          activeTournamentId={activeTournamentId}
+          onSelectTournamentId={setActiveTournamentId}
+          onEnterMatch={handleEnterTournamentMatch}
+          onBackToLobby={handleBackToLobby}
         />
       ) : (
         <main className="flex-1 mx-auto w-full max-w-6xl px-4 sm:px-6 py-5 sm:py-7 flex flex-col lg:flex-row items-center lg:items-start justify-center gap-6 lg:gap-8">
@@ -706,6 +938,7 @@ export default function App() {
               captured={captured}
               turnTimeLimit={turnTimeLimit}
               timeLeft={timeLeft}
+              tournamentMatch={tournamentMatch}
             />
           </section>
 
@@ -720,6 +953,7 @@ export default function App() {
             onPlayerColorChange={handlePlayerColorChange}
             isAiThinking={isAiThinking}
             multiplayer={multiplayer}
+            tournamentMatch={tournamentMatch}
             syncNotice={syncNotice}
             turnTimeLimit={turnTimeLimit}
             captured={captured}
@@ -731,6 +965,8 @@ export default function App() {
             onUndo={handleUndo}
             onFlipBoard={handleFlipBoard}
             onBackToLobby={handleBackToLobby}
+            onBackToTournament={() => setView('tournament')}
+            onResignTournament={handleResignTournament}
           />
         </main>
       )}
@@ -744,6 +980,9 @@ export default function App() {
           showLichessAnalysis={gameMode === 'ai'}
           pgn={pgn}
           fen={fen}
+          primaryActionLabel={
+            gameMode === 'tournament' ? 'Kembali ke Turnamen' : 'Main Lagi'
+          }
         />
       )}
     </div>
