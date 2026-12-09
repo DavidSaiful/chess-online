@@ -31,6 +31,10 @@ export default function App() {
   const [playerColor, setPlayerColor] = useState('w'); // 'w' | 'b'
   const [boardOrientation, setBoardOrientation] = useState('white'); // 'white' | 'black'
 
+  const [turnTimeLimit, setTurnTimeLimit] = useState(0); // 0 (off) | 5 | 10 | 15 seconds
+  const [timeLeft, setTimeLeft] = useState(0);
+  const [timedOutColor, setTimedOutColor] = useState(null); // 'w' | 'b' | null
+
   const [selectedSquare, setSelectedSquare] = useState(null);
   const [validMoves, setValidMoves] = useState([]);
   const [lastMove, setLastMove] = useState(null);
@@ -40,6 +44,7 @@ export default function App() {
   const [syncNotice, setSyncNotice] = useState('');
 
   const hostColorRef = useRef('w');
+  const turnTimeLimitRef = useRef(0);
   const lastMoveRef = useRef(null);
   const noticeTimerRef = useRef(null);
   const sendMessageRef = useRef(() => false);
@@ -56,15 +61,24 @@ export default function App() {
     setValidMoves([]);
   }, []);
 
-  const resetLocalBoard = useCallback(() => {
-    gameRef.current = new Chess();
-    lastMoveRef.current = null;
-    setLastMove(null);
-    setPendingPromotion(null);
-    setIsAiThinking(false);
-    setShowGameOverModal(false);
-    syncGame();
-  }, [syncGame]);
+  const resetLocalBoard = useCallback(
+    (overrideTimeLimit) => {
+      const limit =
+        typeof overrideTimeLimit === 'number'
+          ? overrideTimeLimit
+          : turnTimeLimitRef.current;
+      gameRef.current = new Chess();
+      lastMoveRef.current = null;
+      setLastMove(null);
+      setPendingPromotion(null);
+      setIsAiThinking(false);
+      setTimedOutColor(null);
+      setShowGameOverModal(false);
+      setTimeLeft(limit);
+      syncGame();
+    },
+    [syncGame]
+  );
 
   // Handle incoming real-time PeerJS messages
   const handleRemoteMessage = useCallback(
@@ -84,7 +98,12 @@ export default function App() {
         }
         gameRef.current = chess;
         const guestColor = msg.hostColor === 'w' ? 'b' : 'w';
+        const syncedLimit = typeof msg.turnTimeLimit === 'number' ? msg.turnTimeLimit : 0;
         hostColorRef.current = msg.hostColor || 'w';
+        turnTimeLimitRef.current = syncedLimit;
+        setTurnTimeLimit(syncedLimit);
+        setTimeLeft(syncedLimit);
+        setTimedOutColor(null);
         setPlayerColor(guestColor);
         setBoardOrientation(guestColor === 'w' ? 'white' : 'black');
         lastMoveRef.current = msg.lastMove || null;
@@ -93,17 +112,21 @@ export default function App() {
         setGameMode('online');
         setView('game');
         syncGame();
-        showNotice('Terhubung ke Room! Permainan dimulai.');
+        showNotice(
+          syncedLimit > 0
+            ? `Terhubung! Waktu ${syncedLimit} detik/langkah.`
+            : 'Terhubung ke Room! Permainan dimulai.'
+        );
         return;
       }
 
       if (msg.type === 'hello') {
-        // Guest connected & requested initial state
         sendMessageRef.current({
           type: 'sync',
           fen: gameRef.current.fen(),
           pgn: gameRef.current.pgn(),
           hostColor: hostColorRef.current,
+          turnTimeLimit: turnTimeLimitRef.current,
           lastMove: lastMoveRef.current,
         });
         return;
@@ -121,13 +144,14 @@ export default function App() {
             lastMoveRef.current = lm;
             setLastMove(lm);
             setPendingPromotion(null);
+            setTimeLeft(turnTimeLimitRef.current);
             syncGame();
           }
         } catch {
-          // Fallback to authoritative FEN if out of sync
           if (msg.fen) {
             try {
               gameRef.current.load(msg.fen);
+              setTimeLeft(turnTimeLimitRef.current);
               syncGame();
             } catch {
               // ignore
@@ -137,24 +161,17 @@ export default function App() {
         return;
       }
 
-      if (msg.type === 'reset') {
-        resetLocalBoard();
-        showNotice('Lawan mereset permainan. Babak baru dimulai!');
+      if (msg.type === 'timeout') {
+        if (msg.loserColor === 'w' || msg.loserColor === 'b') {
+          setTimedOutColor(msg.loserColor);
+          setTimeLeft(0);
+        }
         return;
       }
 
-      if (msg.type === 'undo') {
-        if (gameRef.current.history().length > 0) {
-          gameRef.current.undo();
-          const updatedHistory = gameRef.current.history({ verbose: true });
-          const prev = updatedHistory[updatedHistory.length - 1];
-          const lm = prev ? { from: prev.from, to: prev.to } : null;
-          lastMoveRef.current = lm;
-          setLastMove(lm);
-          setPendingPromotion(null);
-          syncGame();
-          showNotice('Lawan membatalkan langkah terakhir (Undo).');
-        }
+      if (msg.type === 'reset') {
+        resetLocalBoard(turnTimeLimitRef.current);
+        showNotice('Babak baru dimulai!');
       }
     },
     [resetLocalBoard, syncGame, showNotice]
@@ -164,17 +181,24 @@ export default function App() {
     (connectedRole) => {
       if (connectedRole === 'host') {
         const myColor = hostColorRef.current;
+        const limit = turnTimeLimitRef.current;
         setPlayerColor(myColor);
         setBoardOrientation(myColor === 'w' ? 'white' : 'black');
+        setTimeLeft(limit);
+        setTimedOutColor(null);
         setGameMode('online');
         setView('game');
-        showNotice('Lawan bergabung! Permainan dimulai.');
-        // Send initial state immediately to guest
+        showNotice(
+          limit > 0
+            ? `Lawan bergabung! Waktu ${limit} detik/langkah.`
+            : 'Lawan bergabung! Permainan dimulai.'
+        );
         sendMessageRef.current({
           type: 'sync',
           fen: gameRef.current.fen(),
           pgn: gameRef.current.pgn(),
           hostColor: myColor,
+          turnTimeLimit: limit,
           lastMove: lastMoveRef.current,
         });
       } else {
@@ -196,9 +220,25 @@ export default function App() {
   const game = gameRef.current;
   const fen = game.fen();
   const turn = game.turn();
-  const isGameOver = game.isGameOver();
+  const isBoardGameOver = game.isGameOver();
+  const isGameOver = isBoardGameOver || Boolean(timedOutColor);
 
-  const status = useMemo(() => getGameStatus(game), [gameVersion]);
+  const status = useMemo(() => {
+    if (timedOutColor) {
+      const winner = timedOutColor === 'w' ? 'Hitam' : 'Putih';
+      const loser = timedOutColor === 'w' ? 'Putih' : 'Hitam';
+      return {
+        isOver: true,
+        title: 'Waktu Habis!',
+        subtitle: `${winner} menang (${loser} kehabisan waktu)`,
+        winner: timedOutColor === 'w' ? 'b' : 'w',
+        badge: 'Timeout',
+        tone: 'emerald',
+      };
+    }
+    return getGameStatus(game);
+  }, [gameVersion, timedOutColor]);
+
   const history = useMemo(() => game.history({ verbose: true }), [gameVersion]);
   const captured = useMemo(() => getCapturedPieces(game), [gameVersion]);
   const pgn = useMemo(() => game.pgn(), [gameVersion]);
@@ -209,6 +249,42 @@ export default function App() {
       : gameMode === 'ai'
         ? turn === playerColor
         : multiplayer.status === 'connected' && turn === playerColor;
+
+  // Per-turn countdown timer (5s / 10s / 15s)
+  useEffect(() => {
+    if (view !== 'game') return;
+    if (turnTimeLimit <= 0) return;
+    if (isGameOver) return;
+    if (gameMode === 'online' && multiplayer.status !== 'connected') return;
+
+    const turnStartedAt = Date.now();
+    setTimeLeft(turnTimeLimit);
+
+    const interval = setInterval(() => {
+      const elapsedSec = (Date.now() - turnStartedAt) / 1000;
+      const remaining = Math.max(0, turnTimeLimit - elapsedSec);
+      setTimeLeft(remaining);
+
+      if (remaining <= 0) {
+        clearInterval(interval);
+        const loser = gameRef.current.turn();
+        setTimedOutColor(loser);
+        if (gameMode === 'online' && loser === playerColor) {
+          sendMessageRef.current({ type: 'timeout', loserColor: loser });
+        }
+      }
+    }, 100);
+
+    return () => clearInterval(interval);
+  }, [
+    view,
+    turnTimeLimit,
+    gameVersion,
+    isGameOver,
+    gameMode,
+    multiplayer.status,
+    playerColor,
+  ]);
 
   // Show game over modal automatically when game ends
   useEffect(() => {
@@ -229,6 +305,7 @@ export default function App() {
         lastMoveRef.current = lm;
         setLastMove(lm);
         setPendingPromotion(null);
+        setTimeLeft(turnTimeLimitRef.current);
         syncGame();
 
         if (broadcast && gameMode === 'online') {
@@ -252,7 +329,7 @@ export default function App() {
   // Trigger AI move when it's computer's turn
   useEffect(() => {
     if (view !== 'game' || gameMode !== 'ai') return;
-    if (gameRef.current.isGameOver()) return;
+    if (isGameOver) return;
     if (gameRef.current.turn() === playerColor) return;
 
     setIsAiThinking(true);
@@ -270,15 +347,13 @@ export default function App() {
       clearTimeout(timer);
       setIsAiThinking(false);
     };
-  }, [view, gameVersion, gameMode, playerColor, aiDifficulty, executeMove]);
+  }, [view, gameVersion, gameMode, playerColor, aiDifficulty, isGameOver, executeMove]);
 
-  // Check if a move from -> to requires pawn promotion
   const isPromotionMove = useCallback((from, to) => {
     const moves = gameRef.current.moves({ square: from, verbose: true });
     return moves.some((m) => m.to === to && Boolean(m.promotion));
   }, []);
 
-  // Handle square click (select piece, show valid moves, or move to target square)
   const handleSquareClick = useCallback(
     ({ square }) => {
       if (isGameOver || isAiThinking || !isPlayerTurn || pendingPromotion) return;
@@ -324,7 +399,6 @@ export default function App() {
     ]
   );
 
-  // Handle drag-and-drop piece move
   const handlePieceDrop = useCallback(
     ({ sourceSquare, targetSquare }) => {
       if (!targetSquare || isGameOver || isAiThinking || !isPlayerTurn) {
@@ -367,20 +441,16 @@ export default function App() {
         type: 'reset',
         hostColor: hostColorRef.current,
       });
-      showNotice('Permainan direset untuk kedua pemain.');
+      showNotice('Babak baru dimulai!');
     }
   }, [resetLocalBoard, gameMode, multiplayer, showNotice]);
 
   const handleUndo = useCallback(() => {
-    if (isAiThinking) return;
+    if (isAiThinking || gameMode === 'online') return;
     const hist = gameRef.current.history();
     if (hist.length === 0) return;
 
-    if (gameMode === 'online') {
-      if (multiplayer.status !== 'connected') return;
-      gameRef.current.undo();
-      multiplayer.sendMessage({ type: 'undo' });
-    } else if (gameMode === 'ai') {
+    if (gameMode === 'ai') {
       gameRef.current.undo();
       if (
         gameRef.current.turn() !== playerColor &&
@@ -398,8 +468,10 @@ export default function App() {
     lastMoveRef.current = lm;
     setLastMove(lm);
     setPendingPromotion(null);
+    setTimedOutColor(null);
+    setTimeLeft(turnTimeLimitRef.current);
     syncGame();
-  }, [gameMode, playerColor, isAiThinking, multiplayer, syncGame]);
+  }, [gameMode, playerColor, isAiThinking, syncGame]);
 
   const handleFlipBoard = useCallback(() => {
     setBoardOrientation((prev) => (prev === 'white' ? 'black' : 'white'));
@@ -428,28 +500,40 @@ export default function App() {
   );
 
   // Lobby entry handlers
-  const handleStartLocal = useCallback(() => {
-    multiplayer.leaveRoom();
-    setGameMode('local');
-    setBoardOrientation('white');
-    resetLocalBoard();
-    setView('game');
-  }, [multiplayer, resetLocalBoard]);
+  const handleStartLocal = useCallback(
+    (timeLimit = 0) => {
+      multiplayer.leaveRoom();
+      turnTimeLimitRef.current = timeLimit;
+      setTurnTimeLimit(timeLimit);
+      setGameMode('local');
+      setBoardOrientation('white');
+      resetLocalBoard(timeLimit);
+      setView('game');
+    },
+    [multiplayer, resetLocalBoard]
+  );
 
-  const handleStartAi = useCallback(() => {
-    multiplayer.leaveRoom();
-    setGameMode('ai');
-    setBoardOrientation(playerColor === 'w' ? 'white' : 'black');
-    resetLocalBoard();
-    setView('game');
-  }, [multiplayer, playerColor, resetLocalBoard]);
+  const handleStartAi = useCallback(
+    (timeLimit = 0) => {
+      multiplayer.leaveRoom();
+      turnTimeLimitRef.current = timeLimit;
+      setTurnTimeLimit(timeLimit);
+      setGameMode('ai');
+      setBoardOrientation(playerColor === 'w' ? 'white' : 'black');
+      resetLocalBoard(timeLimit);
+      setView('game');
+    },
+    [multiplayer, playerColor, resetLocalBoard]
+  );
 
   const handleCreateOnlineRoom = useCallback(
-    (chosenHostColor) => {
+    (chosenHostColor, timeLimit = 10) => {
       hostColorRef.current = chosenHostColor;
+      turnTimeLimitRef.current = timeLimit;
+      setTurnTimeLimit(timeLimit);
       setPlayerColor(chosenHostColor);
       setBoardOrientation(chosenHostColor === 'w' ? 'white' : 'black');
-      resetLocalBoard();
+      resetLocalBoard(timeLimit);
       multiplayer.createRoom();
     },
     [multiplayer, resetLocalBoard]
@@ -457,7 +541,7 @@ export default function App() {
 
   const handleJoinOnlineRoom = useCallback(
     (code) => {
-      resetLocalBoard();
+      resetLocalBoard(0);
       multiplayer.joinRoom(code);
     },
     [multiplayer, resetLocalBoard]
@@ -466,8 +550,8 @@ export default function App() {
   const handleBackToLobby = useCallback(() => {
     multiplayer.leaveRoom();
     setSyncNotice('');
+    setTimedOutColor(null);
     setView('lobby');
-    // Clear ?room query param cleanly so user can create/join fresh
     if (typeof window !== 'undefined' && window.location.search.includes('room=')) {
       const url = new URL(window.location.href);
       url.searchParams.delete('room');
@@ -475,7 +559,6 @@ export default function App() {
     }
   }, [multiplayer]);
 
-  // Build custom square styles
   const squareStyles = useMemo(() => {
     const styles = {};
 
@@ -621,6 +704,8 @@ export default function App() {
               playerColor={playerColor}
               aiDifficulty={aiDifficulty}
               captured={captured}
+              turnTimeLimit={turnTimeLimit}
+              timeLeft={timeLeft}
             />
           </section>
 
@@ -636,6 +721,7 @@ export default function App() {
             isAiThinking={isAiThinking}
             multiplayer={multiplayer}
             syncNotice={syncNotice}
+            turnTimeLimit={turnTimeLimit}
             captured={captured}
             history={history}
             fen={fen}
@@ -655,6 +741,9 @@ export default function App() {
           status={status}
           onNewGame={handleNewGame}
           onClose={() => setShowGameOverModal(false)}
+          showLichessAnalysis={gameMode === 'ai'}
+          pgn={pgn}
+          fen={fen}
         />
       )}
     </div>

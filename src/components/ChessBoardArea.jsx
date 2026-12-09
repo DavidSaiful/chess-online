@@ -1,5 +1,5 @@
 import { Chessboard } from 'react-chessboard';
-import { Bot, Globe, User } from 'lucide-react';
+import { Bot, Clock, Globe, User } from 'lucide-react';
 import { PIECE_NAMES_ID, PIECE_UNICODE } from '../utils/chessHelpers';
 
 const PROMOTION_PIECES = ['q', 'r', 'b', 'n'];
@@ -12,13 +12,22 @@ function PlayerBar({
   isOnlineOpponent,
   advantage,
   capturedPieces,
+  turnTimeLimit,
+  timeLeft,
 }) {
+  const showTimer = turnTimeLimit > 0;
+  const displayedSeconds = isActive ? Math.max(0, Math.ceil(timeLeft)) : turnTimeLimit;
+  const isCritical = isActive && showTimer && displayedSeconds <= 3;
+  const isWarning = isActive && showTimer && displayedSeconds > 3 && displayedSeconds <= 5;
+
   return (
     <div
       className={`flex items-center justify-between rounded-xl border px-3.5 py-2.5 transition-all ${
-        isActive
-          ? 'border-emerald-500/40 bg-[#171c24] shadow-sm shadow-emerald-500/5'
-          : 'border-slate-800/80 bg-[#13161d]'
+        isCritical
+          ? 'border-rose-500/60 bg-rose-950/25 shadow-sm shadow-rose-500/10'
+          : isActive
+            ? 'border-emerald-500/40 bg-[#171c24] shadow-sm shadow-emerald-500/5'
+            : 'border-slate-800/80 bg-[#13161d]'
       }`}
     >
       <div className="flex items-center gap-2.5 min-w-0">
@@ -64,9 +73,28 @@ function PlayerBar({
         </div>
       </div>
 
-      <span className="text-xs font-medium text-slate-500 uppercase tracking-wider">
-        {color === 'w' ? 'Putih' : 'Hitam'}
-      </span>
+      <div className="flex items-center gap-2.5 shrink-0">
+        {showTimer && (
+          <div
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono-chess text-xs font-bold transition-colors ${
+              isCritical
+                ? 'border-rose-500/60 bg-rose-500/20 text-rose-300 animate-pulse'
+                : isWarning
+                  ? 'border-amber-500/50 bg-amber-500/15 text-amber-300'
+                  : isActive
+                    ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                    : 'border-slate-800 bg-[#0e1015] text-slate-500'
+            }`}
+            title="Sisa waktu langkah"
+          >
+            <Clock className="h-3.5 w-3.5" />
+            <span>00:{String(displayedSeconds).padStart(2, '0')}</span>
+          </div>
+        )}
+        <span className="text-xs font-medium text-slate-500 uppercase tracking-wider">
+          {color === 'w' ? 'Putih' : 'Hitam'}
+        </span>
+      </div>
     </div>
   );
 }
@@ -87,6 +115,8 @@ export default function ChessBoardArea({
   playerColor,
   aiDifficulty,
   captured,
+  turnTimeLimit = 0,
+  timeLeft = 0,
 }) {
   const topColor = boardOrientation === 'white' ? 'b' : 'w';
   const bottomColor = boardOrientation === 'white' ? 'w' : 'b';
@@ -160,6 +190,8 @@ export default function ChessBoardArea({
         capturedPieces={
           topColor === 'w' ? captured.capturedByWhite : captured.capturedByBlack
         }
+        turnTimeLimit={turnTimeLimit}
+        timeLeft={timeLeft}
       />
 
       {/* Board Container */}
@@ -220,6 +252,8 @@ export default function ChessBoardArea({
         capturedPieces={
           bottomColor === 'w' ? captured.capturedByWhite : captured.capturedByBlack
         }
+        turnTimeLimit={turnTimeLimit}
+        timeLeft={timeLeft}
       />
     </div>
   );

@@ -3,6 +3,7 @@ import {
   ArrowRight,
   Bot,
   Check,
+  Clock,
   Copy,
   Crown,
   Globe,
@@ -14,6 +15,34 @@ import {
   Wifi,
 } from 'lucide-react';
 import { buildInviteUrl } from '../hooks/useMultiplayer';
+
+const TIME_OPTIONS = [
+  { value: 5, label: '5 dtk' },
+  { value: 10, label: '10 dtk' },
+  { value: 15, label: '15 dtk' },
+  { value: 0, label: 'Off' },
+];
+
+function TimeSelector({ value, onChange }) {
+  return (
+    <div className="grid grid-cols-4 gap-1">
+      {TIME_OPTIONS.map((opt) => (
+        <button
+          key={opt.value}
+          type="button"
+          onClick={() => onChange(opt.value)}
+          className={`rounded-lg py-1.5 text-[11px] font-medium transition-all cursor-pointer ${
+            value === opt.value
+              ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/50 font-semibold'
+              : 'bg-[#0e1015] text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          {opt.label}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 export default function Lobby({
   initialJoinCode = '',
@@ -30,6 +59,9 @@ export default function Lobby({
 }) {
   const [joinInput, setJoinInput] = useState(initialJoinCode);
   const [hostColor, setHostColor] = useState('w');
+  const [onlineTimeLimit, setOnlineTimeLimit] = useState(10);
+  const [aiTimeLimit, setAiTimeLimit] = useState(0);
+  const [localTimeLimit, setLocalTimeLimit] = useState(0);
   const [copiedField, setCopiedField] = useState(null);
 
   const isWaitingForOpponent =
@@ -201,12 +233,20 @@ export default function Lobby({
                     </button>
                   </div>
                 </div>
+
+                <div>
+                  <label className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
+                    <Clock className="h-3 w-3 text-emerald-400" />
+                    <span>Waktu per Langkah</span>
+                  </label>
+                  <TimeSelector value={aiTimeLimit} onChange={setAiTimeLimit} />
+                </div>
               </div>
             </div>
 
             <button
               type="button"
-              onClick={onStartAi}
+              onClick={() => onStartAi(aiTimeLimit)}
               className="mt-6 w-full inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 hover:bg-emerald-400 transition-colors cursor-pointer"
             >
               <span>Mulai Lawan AI</span>
@@ -246,11 +286,19 @@ export default function Lobby({
                   <span>Export &amp; salin notasi FEN / PGN kapan saja</span>
                 </div>
               </div>
+
+              <div>
+                <label className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
+                  <Clock className="h-3 w-3 text-sky-400" />
+                  <span>Waktu per Langkah</span>
+                </label>
+                <TimeSelector value={localTimeLimit} onChange={setLocalTimeLimit} />
+              </div>
             </div>
 
             <button
               type="button"
-              onClick={onStartLocal}
+              onClick={() => onStartLocal(localTimeLimit)}
               className="mt-6 w-full inline-flex items-center justify-center gap-2 rounded-xl border border-slate-700 bg-slate-800/80 px-4 py-2.5 text-sm font-semibold text-slate-100 hover:border-sky-500/50 hover:bg-slate-800 transition-colors cursor-pointer"
             >
               <span>Mulai 2 Pemain Lokal</span>
@@ -292,7 +340,8 @@ export default function Lobby({
                         : 'Menunggu lawan bergabung…'}
                     </span>
                     <span className="text-[11px] text-slate-400">
-                      Anda: {hostColor === 'w' ? '♔ Putih' : '♚ Hitam'}
+                      {hostColor === 'w' ? '♔ Putih' : '♚ Hitam'} •{' '}
+                      {onlineTimeLimit > 0 ? `${onlineTimeLimit} dtk` : 'Tanpa Waktu'}
                     </span>
                   </div>
 
@@ -353,11 +402,11 @@ export default function Lobby({
               ) : (
                 /* Create or Join Controls */
                 <div className="space-y-3 pt-1">
-                  {/* Host Color + Create */}
-                  <div className="space-y-2">
+                  {/* Host Color + Time Limit + Create */}
+                  <div className="space-y-2.5">
                     <div className="flex items-center justify-between">
                       <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                        Buat Room Baru
+                        Warna Host
                       </span>
                       <div className="flex gap-1">
                         <button
@@ -384,9 +433,21 @@ export default function Lobby({
                         </button>
                       </div>
                     </div>
+
+                    <div>
+                      <label className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
+                        <Clock className="h-3 w-3 text-emerald-400" />
+                        <span>Waktu per Langkah</span>
+                      </label>
+                      <TimeSelector
+                        value={onlineTimeLimit}
+                        onChange={setOnlineTimeLimit}
+                      />
+                    </div>
+
                     <button
                       type="button"
-                      onClick={() => onCreateOnlineRoom(hostColor)}
+                      onClick={() => onCreateOnlineRoom(hostColor, onlineTimeLimit)}
                       disabled={isJoining}
                       className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-60 transition-colors cursor-pointer"
                     >

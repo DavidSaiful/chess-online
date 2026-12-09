@@ -1,7 +1,15 @@
 import { useState } from 'react';
-import { Check, Copy, Download, FileCode2 } from 'lucide-react';
+import { Check, Copy, Download, ExternalLink, FileCode2, LineChart } from 'lucide-react';
 
-export default function ExportPanel({ fen, pgn }) {
+export function openLichessAnalysis(pgn, fen) {
+  const cleanPgn = pgn?.trim();
+  const url = cleanPgn
+    ? `https://lichess.org/analysis/pgn/${encodeURIComponent(cleanPgn)}`
+    : `https://lichess.org/analysis/${encodeURIComponent((fen || '').replace(/ /g, '_'))}`;
+  window.open(url, '_blank', 'noopener,noreferrer');
+}
+
+export default function ExportPanel({ fen, pgn, showLichessAnalysis = false, hasMoves = false }) {
   const [copiedType, setCopiedType] = useState(null);
 
   const handleCopy = async (text, type) => {
@@ -100,6 +108,20 @@ export default function ExportPanel({ fen, pgn }) {
           {fen}
         </p>
       </div>
+
+      {showLichessAnalysis && (
+        <button
+          type="button"
+          onClick={() => openLichessAnalysis(pgn, fen)}
+          disabled={!hasMoves}
+          className="w-full inline-flex items-center justify-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-2 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer"
+          title="Buka langkah pertandingan ini di Analysis Board Lichess"
+        >
+          <LineChart className="h-3.5 w-3.5" />
+          <span>Analisis di Lichess</span>
+          <ExternalLink className="h-3 w-3 opacity-80" />
+        </button>
+      )}
     </div>
   );
 }

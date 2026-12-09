@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   Bot,
   Check,
+  Clock,
   Copy,
   Cpu,
   FlipVertical2,
@@ -32,6 +33,7 @@ export default function Sidebar({
   isAiThinking,
   multiplayer,
   syncNotice,
+  turnTimeLimit = 0,
   captured,
   history,
   fen,
@@ -163,6 +165,7 @@ export default function Sidebar({
             <div>
               <p className="text-[10px] uppercase tracking-wider text-slate-500">
                 Kode Room • Anda: {playerColor === 'w' ? 'Putih' : 'Hitam'}
+                {turnTimeLimit > 0 ? ` • ${turnTimeLimit} dtk` : ''}
               </p>
               <p className="font-mono-chess text-sm font-bold tracking-wider text-emerald-300">
                 {multiplayer.roomCode}
@@ -299,37 +302,55 @@ export default function Sidebar({
         </div>
       )}
 
-      {/* Control Buttons */}
-      <div className="grid grid-cols-3 gap-2">
-        <button
-          type="button"
-          onClick={onNewGame}
-          disabled={isOnline && !isOnlineConnected}
-          className="flex flex-col items-center justify-center gap-1 rounded-xl border border-slate-800 bg-[#14171f] py-2.5 px-2 text-xs font-medium text-slate-200 hover:border-emerald-500/50 hover:bg-slate-800/80 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer"
-        >
-          <PlusCircle className="h-4 w-4 text-emerald-400" />
-          <span>{isOnline ? 'Reset' : 'New Game'}</span>
-        </button>
+      {/* Control Buttons: hide Reset & Undo during Online match */}
+      {isOnline ? (
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onFlipBoard}
+            className="flex-1 flex items-center justify-center gap-2 rounded-xl border border-slate-800 bg-[#14171f] py-2.5 px-3 text-xs font-medium text-slate-200 hover:border-slate-600 hover:bg-slate-800/80 transition-all cursor-pointer"
+          >
+            <FlipVertical2 className="h-4 w-4 text-sky-400" />
+            <span>Flip Board</span>
+          </button>
+          {turnTimeLimit > 0 && (
+            <div className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800 bg-[#14171f] py-2.5 px-3 text-xs font-medium text-emerald-300 font-mono-chess">
+              <Clock className="h-4 w-4 text-emerald-400" />
+              <span>{turnTimeLimit} dtk/langkah</span>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="grid grid-cols-3 gap-2">
+          <button
+            type="button"
+            onClick={onNewGame}
+            className="flex flex-col items-center justify-center gap-1 rounded-xl border border-slate-800 bg-[#14171f] py-2.5 px-2 text-xs font-medium text-slate-200 hover:border-emerald-500/50 hover:bg-slate-800/80 transition-all cursor-pointer"
+          >
+            <PlusCircle className="h-4 w-4 text-emerald-400" />
+            <span>New Game</span>
+          </button>
 
-        <button
-          type="button"
-          onClick={onUndo}
-          disabled={!canUndo || isAiThinking || (isOnline && !isOnlineConnected)}
-          className="flex flex-col items-center justify-center gap-1 rounded-xl border border-slate-800 bg-[#14171f] py-2.5 px-2 text-xs font-medium text-slate-200 hover:border-slate-600 hover:bg-slate-800/80 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer"
-        >
-          <Undo2 className="h-4 w-4 text-amber-400" />
-          <span>Undo Move</span>
-        </button>
+          <button
+            type="button"
+            onClick={onUndo}
+            disabled={!canUndo || isAiThinking}
+            className="flex flex-col items-center justify-center gap-1 rounded-xl border border-slate-800 bg-[#14171f] py-2.5 px-2 text-xs font-medium text-slate-200 hover:border-slate-600 hover:bg-slate-800/80 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer"
+          >
+            <Undo2 className="h-4 w-4 text-amber-400" />
+            <span>Undo Move</span>
+          </button>
 
-        <button
-          type="button"
-          onClick={onFlipBoard}
-          className="flex flex-col items-center justify-center gap-1 rounded-xl border border-slate-800 bg-[#14171f] py-2.5 px-2 text-xs font-medium text-slate-200 hover:border-slate-600 hover:bg-slate-800/80 transition-all cursor-pointer"
-        >
-          <FlipVertical2 className="h-4 w-4 text-sky-400" />
-          <span>Flip Board</span>
-        </button>
-      </div>
+          <button
+            type="button"
+            onClick={onFlipBoard}
+            className="flex flex-col items-center justify-center gap-1 rounded-xl border border-slate-800 bg-[#14171f] py-2.5 px-2 text-xs font-medium text-slate-200 hover:border-slate-600 hover:bg-slate-800/80 transition-all cursor-pointer"
+          >
+            <FlipVertical2 className="h-4 w-4 text-sky-400" />
+            <span>Flip Board</span>
+          </button>
+        </div>
+      )}
 
       {/* Captured Pieces */}
       <CapturedPieces
@@ -343,7 +364,12 @@ export default function Sidebar({
       <MoveHistory history={history} />
 
       {/* Export FEN / PGN */}
-      <ExportPanel fen={fen} pgn={pgn} />
+      <ExportPanel
+        fen={fen}
+        pgn={pgn}
+        showLichessAnalysis={gameMode === 'ai'}
+        hasMoves={history.length > 0}
+      />
     </aside>
   );
 }
