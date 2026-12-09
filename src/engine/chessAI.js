@@ -205,3 +205,210 @@ export function getBestMove(fen, difficulty = 'medium') {
 
   return bestMove;
 }
+
+const PIECE_ID_LABEL = {
+  p: 'Pion',
+  n: 'Kuda',
+  b: 'Gajah',
+  r: 'Benteng',
+  q: 'Menteri',
+  k: 'Raja',
+};
+
+const CENTER_SQUARES = new Set(['d4', 'e4', 'd5', 'e5', 'c4', 'f4', 'c5', 'f5']);
+
+function describeMoveAction(move) {
+  if (!move) return '';
+  const pieceName = PIECE_ID_LABEL[move.piece] || 'Bidak';
+  const parts = [];
+
+  if (move.san === 'O-O') {
+    parts.push('Melakukan rokade pendek untuk mengamankan Raja dan mengaktifkan Benteng.');
+  } else if (move.san === 'O-O-O') {
+    parts.push('Melakukan rokade panjang untuk mengamankan Raja dan membawa Benteng ke jalur tengah.');
+  } else {
+    let base = `${pieceName} bergerak dari ${move.from} ke ${move.to}`;
+    if (move.captured) {
+      const capName = PIECE_ID_LABEL[move.captured] || 'bidak';
+      base += ` sambil memakan ${capName} lawan`;
+    }
+    if (move.promotion) {
+      const promoName = PIECE_ID_LABEL[move.promotion] || 'Menteri';
+      base += ` dan promosi menjadi ${promoName}`;
+    }
+    parts.push(`${base}.`);
+  }
+
+  if (move.san.includes('#')) {
+    parts.push('Langkah mematikan — langsung menghasilkan Skakmat!');
+  } else if (move.san.includes('+')) {
+    parts.push('Memberikan tekanan Skak kepada Raja lawan sehingga memaksa lawan bertahan.');
+  } else if (CENTER_SQUARES.has(move.to) && (move.piece === 'p' || move.piece === 'n' || move.piece === 'b')) {
+    parts.push('Membantu menguasai petak pusat papan yang penting.');
+  } else if ((move.piece === 'n' || move.piece === 'b') && (move.from[1] === '1' || move.from[1] === '8')) {
+    parts.push('Mengembangkan perwira ke petak aktif.');
+  }
+
+  return parts.join(' ');
+}
+
+function findBestMoveWithScore(fen, depth = 2) {
+  const chess = new Chess(fen);
+  const moves = chess.moves({ verbose: true });
+  if (moves.length === 0) {
+    return { bestMove: null, bestScore: evaluateBoard(chess) };
+  }
+
+  const isMaximizing = chess.turn() === 'w';
+  const ordered = orderMoves(moves);
+  let bestMove = ordered[0];
+  let bestScore = isMaximizing ? -Infinity : Infinity;
+
+  for (const move of ordered) {
+    chess.move(move);
+    const val = minimax(chess, Math.max(0, depth - 1), -Infinity, Infinity, !isMaximizing);
+    chess.undo();
+
+    if (isMaximizing) {
+      if (val > bestScore) {
+        bestScore = val;
+        bestMove = move;
+      }
+    } else {
+      if (val < bestScore) {
+        bestScore = val;
+        bestMove = move;
+      }
+    }
+  }
+
+  return { bestMove, bestScore };
+}
+
+/**
+ * Analyze a move just played by the human player against AI.
+ * Returns classification, centipawn loss, evaluation score, arrows, and Indonesian explanation.
+ */
+export function analyzePlayerMove(fenBefore, playedMove, fenAfter) {
+  const mover = playedMove.color; // 'w' or 'b'
+  const { bestMove, bestScore } = findBestMoveWithScore(fenBefore, 2);
+
+  // Evaluate position after the player's actual move (depth 1 reply check)
+  const afterChess = new Chess(fenAfter);
+  const playedScore = afterChess.isGameOver()
+    ? evaluateBoard(afterChess)
+    : minimax(afterChess, 1, -Infinity, Infinity, afterChess.turn() === 'w');
+
+  const isExactBest =
+    bestMove &&
+    bestMove.from === playedMove.from &&
+    bestMove.to === playedMove.to &&
+    (bestMove.promotion || 'q') === (playedMove.promotion || 'q');
+
+  // Centipawn loss from the mover's perspective (0 = optimal, positive = worse)
+  let cpLoss = 0;
+  if (!isExactBest) {
+    cpLoss = mover === 'w' ? bestScore - playedScore : playedScore - bestScore;
+    if (cpLoss < 0) cpLoss = 0;
+  }
+
+  let quality;
+  if (isExactBest || cpLoss <= 25) {
+    quality = {
+      id: 'best',
+      label: 'Langkah Terbaik',
+      symbol: '★',
+      tone: 'emerald',
+    };
+  } else if (cpLoss <= 75) {
+    quality = {
+      id: 'good',
+      label: 'Langkah Bagus',
+      symbol: '✓',
+      tone: 'sky',
+    };
+  } else if (cpLoss <= 160) {
+    quality = {
+      id: 'inaccuracy',
+      label: 'Kurang Akurat',
+      symbol: '?!',
+      tone: 'amber',
+    };
+  } else if (cpLoss <= 300) {
+    quality = {
+      id: 'mistake',
+      label: 'Kesalahan',
+      symbol: '?',
+      tone: 'orange',
+    };
+  } else {
+    quality = {
+      id: 'blunder',
+      label: 'Blunder',
+      symbol: '??',
+      tone: 'rose',
+    };
+  }
+
+  const actionDesc = describeMoveAction(playedMove);
+  const lossPawns = (cpLoss / 100).toFixed(1);
+
+  let feedback = actionDesc;
+  if (quality.id === 'best') {
+    feedback = `${actionDesc} Pilihan yang sangat tepat — mempertahankan posisi optimal Anda.`;
+  } else if (quality.id === 'good') {
+    feedback = `${actionDesc} Langkah solid dan tetap menjaga keseimbangan permainan.`;
+  } else if (quality.id === 'inaccuracy') {
+    feedback = `${actionDesc} Sedikit kurang akurat (turun ~${lossPawns} pion); ada peluang posisi yang lebih kuat.`;
+  } else if (quality.id === 'mistake') {
+    feedback = `${actionDesc} Kesalahan cukup besar (turun ~${lossPawns} pion) yang memberi kesempatan lawan mengambil inisiatif.`;
+  } else {
+    feedback = `${actionDesc} Blunder fatal (turun ~${lossPawns} pion)! Periksa apakah ada bidak yang tidak terjaga atau ancaman skak/taktik lawan.`;
+  }
+
+  let suggestion = null;
+  if (bestMove && !isExactBest && cpLoss > 40) {
+    suggestion = {
+      san: bestMove.san,
+      from: bestMove.from,
+      to: bestMove.to,
+      reason: `Saran lebih baik: ${bestMove.san} (${bestMove.from} → ${bestMove.to}). ${describeMoveAction(bestMove)}`,
+    };
+  }
+
+  return {
+    san: playedMove.san,
+    from: playedMove.from,
+    to: playedMove.to,
+    color: mover,
+    quality,
+    cpLoss: Math.round(cpLoss),
+    evalScore: playedScore, // White perspective centipawns
+    feedback,
+    suggestion,
+  };
+}
+
+/**
+ * Compute a clear hint (best move + Indonesian explanation) for the current board position.
+ */
+export function getPositionHint(fen) {
+  const { bestMove, bestScore } = findBestMoveWithScore(fen, 2);
+  if (!bestMove) return null;
+
+  return {
+    san: bestMove.san,
+    from: bestMove.from,
+    to: bestMove.to,
+    evalScore: bestScore,
+    explanation: `Rekomendasi langkah: ${bestMove.san} (${bestMove.from} → ${bestMove.to}). ${describeMoveAction(bestMove)}`,
+  };
+}
+
+/**
+ * Quick static evaluation for live eval bar updates after AI moves too.
+ */
+export function evaluateFenQuick(fen) {
+  const chess = new Chess(fen);
+  return evaluateBoard(chess);
+}

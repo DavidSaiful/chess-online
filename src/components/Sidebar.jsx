@@ -21,6 +21,7 @@ import {
 import CapturedPieces from './CapturedPieces';
 import MoveHistory from './MoveHistory';
 import ExportPanel from './ExportPanel';
+import LiveAnalysisPanel from './LiveAnalysisPanel';
 import { buildInviteUrl } from '../hooks/useMultiplayer';
 
 export default function Sidebar({
@@ -48,6 +49,7 @@ export default function Sidebar({
   onBackToLobby,
   onBackToTournament,
   onResignTournament,
+  liveAnalysis,
 }) {
   const [copiedField, setCopiedField] = useState(null);
 
@@ -414,6 +416,20 @@ export default function Sidebar({
             <span>Flip Board</span>
           </button>
         </div>
+      )}
+
+      {/* Live Move Analysis Panel (ONLY in AI Mode) */}
+      {gameMode === 'ai' && liveAnalysis && (
+        <LiveAnalysisPanel
+          enabled={liveAnalysis.enabled}
+          onToggleEnabled={liveAnalysis.onToggleEnabled}
+          evalScore={liveAnalysis.evalScore}
+          lastAnalysis={liveAnalysis.lastAnalysis}
+          currentHint={liveAnalysis.currentHint}
+          onRequestHint={liveAnalysis.onRequestHint}
+          canRequestHint={liveAnalysis.canRequestHint}
+          analysisStats={liveAnalysis.stats}
+        />
       )}
 
       {/* Captured Pieces */}

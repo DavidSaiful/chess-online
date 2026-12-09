@@ -6,7 +6,12 @@ import Sidebar from './components/Sidebar';
 import GameOverModal from './components/GameOverModal';
 import Lobby from './components/Lobby';
 import TournamentHub from './components/TournamentHub';
-import { getBestMove } from './engine/chessAI';
+import {
+  analyzePlayerMove,
+  evaluateFenQuick,
+  getBestMove,
+  getPositionHint,
+} from './engine/chessAI';
 import { normalizeRoomCode, useMultiplayer } from './hooks/useMultiplayer';
 import {
   finishTournamentMatch,
@@ -61,6 +66,20 @@ export default function App() {
   const [showGameOverModal, setShowGameOverModal] = useState(false);
   const [syncNotice, setSyncNotice] = useState('');
 
+  // Live analysis state (used exclusively in AI mode)
+  const [showLiveAnalysis, setShowLiveAnalysis] = useState(true);
+  const [evalScore, setEvalScore] = useState(0);
+  const [lastAnalysis, setLastAnalysis] = useState(null);
+  const [currentHint, setCurrentHint] = useState(null);
+  const [analysisStats, setAnalysisStats] = useState({
+    total: 0,
+    best: 0,
+    good: 0,
+    inaccuracy: 0,
+    mistake: 0,
+    blunder: 0,
+  });
+
   const hostColorRef = useRef('w');
   const turnTimeLimitRef = useRef(0);
   const lastMoveRef = useRef(null);
@@ -99,6 +118,17 @@ export default function App() {
       setResignedColor(null);
       setShowGameOverModal(false);
       setTimeLeft(limit);
+      setEvalScore(0);
+      setLastAnalysis(null);
+      setCurrentHint(null);
+      setAnalysisStats({
+        total: 0,
+        best: 0,
+        good: 0,
+        inaccuracy: 0,
+        mistake: 0,
+        blunder: 0,
+      });
       syncGame();
     },
     [syncGame]
@@ -413,14 +443,33 @@ export default function App() {
   const executeMove = useCallback(
     (from, to, promotion = 'q', broadcast = true) => {
       try {
+        const fenBefore = gameRef.current.fen();
         const move = gameRef.current.move({ from, to, promotion });
         if (!move) return false;
+        const fenAfter = gameRef.current.fen();
         const lm = { from: move.from, to: move.to };
         lastMoveRef.current = lm;
         setLastMove(lm);
         setPendingPromotion(null);
         setTimeLeft(turnTimeLimitRef.current);
+        setCurrentHint(null);
         syncGame();
+
+        // Live move analysis in AI mode
+        if (gameMode === 'ai') {
+          if (move.color === playerColor) {
+            const analysis = analyzePlayerMove(fenBefore, move, fenAfter);
+            setLastAnalysis(analysis);
+            setEvalScore(analysis.evalScore);
+            setAnalysisStats((prev) => ({
+              ...prev,
+              total: prev.total + 1,
+              [analysis.quality.id]: (prev[analysis.quality.id] || 0) + 1,
+            }));
+          } else {
+            setEvalScore(evaluateFenQuick(fenAfter));
+          }
+        }
 
         if (broadcast && gameMode === 'online') {
           multiplayer.sendMessage({
@@ -429,12 +478,12 @@ export default function App() {
             to: move.to,
             promotion: move.promotion || promotion,
             san: move.san,
-            fen: gameRef.current.fen(),
+            fen: fenAfter,
           });
         } else if (broadcast && gameMode === 'tournament' && tournamentMatchRef.current) {
           const { tournamentId, matchId } = tournamentMatchRef.current;
           submitTournamentMove(tournamentId, matchId, {
-            fen: gameRef.current.fen(),
+            fen: fenAfter,
             pgn: gameRef.current.pgn(),
             lastMove: lm,
             turn: gameRef.current.turn(),
@@ -454,8 +503,17 @@ export default function App() {
         return false;
       }
     },
-    [syncGame, gameMode, multiplayer]
+    [syncGame, gameMode, playerColor, multiplayer]
   );
+
+  const handleRequestHint = useCallback(() => {
+    if (gameMode !== 'ai' || isGameOver || isAiThinking || !isPlayerTurn) return;
+    const hint = getPositionHint(gameRef.current.fen());
+    if (hint) {
+      setCurrentHint(hint);
+      setShowLiveAnalysis(true);
+    }
+  }, [gameMode, isGameOver, isAiThinking, isPlayerTurn]);
 
   // Trigger AI move
   useEffect(() => {
@@ -607,6 +665,10 @@ export default function App() {
     setTimedOutColor(null);
     setResignedColor(null);
     setTimeLeft(turnTimeLimitRef.current);
+    setCurrentHint(null);
+    if (gameMode === 'ai') {
+      setEvalScore(evaluateFenQuick(gameRef.current.fen()));
+    }
     syncGame();
   }, [gameMode, playerColor, isAiThinking, syncGame]);
 
@@ -807,6 +869,48 @@ export default function App() {
     return styles;
   }, [lastMove, selectedSquare, validMoves, gameVersion]);
 
+  // Live analysis arrows directly on the chessboard (ONLY in AI mode)
+  const analysisArrows = useMemo(() => {
+    if (gameMode !== 'ai' || !showLiveAnalysis) return [];
+
+    if (currentHint) {
+      return [
+        {
+          startSquare: currentHint.from,
+          endSquare: currentHint.to,
+          color: 'rgba(56, 189, 248, 0.9)',
+        },
+      ];
+    }
+
+    if (!lastAnalysis) return [];
+
+    const arrows = [];
+    if (lastAnalysis.suggestion) {
+      // Suboptimal move played (red/orange) + recommended better move (green)
+      arrows.push({
+        startSquare: lastAnalysis.from,
+        endSquare: lastAnalysis.to,
+        color:
+          lastAnalysis.quality.id === 'blunder'
+            ? 'rgba(244, 63, 94, 0.78)'
+            : 'rgba(251, 146, 60, 0.78)',
+      });
+      arrows.push({
+        startSquare: lastAnalysis.suggestion.from,
+        endSquare: lastAnalysis.suggestion.to,
+        color: 'rgba(16, 185, 129, 0.92)',
+      });
+    } else {
+      arrows.push({
+        startSquare: lastAnalysis.from,
+        endSquare: lastAnalysis.to,
+        color: 'rgba(16, 185, 129, 0.75)',
+      });
+    }
+    return arrows;
+  }, [gameMode, showLiveAnalysis, currentHint, lastAnalysis]);
+
   const modeBadgeLabel =
     gameMode === 'tournament'
       ? `Turnamen • ${tournamentMatch?.tournamentId || ''}`
@@ -939,6 +1043,7 @@ export default function App() {
               turnTimeLimit={turnTimeLimit}
               timeLeft={timeLeft}
               tournamentMatch={tournamentMatch}
+              analysisArrows={analysisArrows}
             />
           </section>
 
@@ -967,6 +1072,16 @@ export default function App() {
             onBackToLobby={handleBackToLobby}
             onBackToTournament={() => setView('tournament')}
             onResignTournament={handleResignTournament}
+            liveAnalysis={{
+              enabled: showLiveAnalysis,
+              onToggleEnabled: () => setShowLiveAnalysis((v) => !v),
+              evalScore,
+              lastAnalysis,
+              currentHint,
+              onRequestHint: handleRequestHint,
+              canRequestHint: !isGameOver && !isAiThinking && isPlayerTurn,
+              stats: analysisStats,
+            }}
           />
         </main>
       )}

@@ -118,6 +118,7 @@ export default function ChessBoardArea({
   turnTimeLimit = 0,
   timeLeft = 0,
   tournamentMatch = null,
+  analysisArrows = [],
 }) {
   const topColor = boardOrientation === 'white' ? 'b' : 'w';
   const bottomColor = boardOrientation === 'white' ? 'w' : 'b';
@@ -154,6 +155,8 @@ export default function ChessBoardArea({
     position: fen,
     boardOrientation,
     squareStyles,
+    arrows: analysisArrows,
+    clearArrowsOnPositionChange: false,
     onSquareClick,
     onPieceDrop,
     canDragPiece,
