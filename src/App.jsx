@@ -24,7 +24,9 @@ import {
   findKingSquare,
   getCapturedPieces,
   getGameStatus,
+  PIECE_NAMES_ID,
 } from './utils/chessHelpers';
+import { playBattleSound } from './utils/battleSounds';
 
 function getInitialUrlParams() {
   if (typeof window === 'undefined') return { room: '', tournament: '' };
@@ -66,6 +68,58 @@ export default function App() {
   const [isAiThinking, setIsAiThinking] = useState(false);
   const [showGameOverModal, setShowGameOverModal] = useState(false);
   const [syncNotice, setSyncNotice] = useState('');
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [battleEvent, setBattleEvent] = useState(null);
+  const soundEnabledRef = useRef(true);
+
+  useEffect(() => {
+    soundEnabledRef.current = soundEnabled;
+  }, [soundEnabled]);
+
+  const triggerBattleFx = useCallback((moveObj, chessInstance) => {
+    if (!moveObj) return;
+    const isCheckmate = chessInstance.isCheckmate();
+    const isCheck = chessInstance.inCheck();
+    const isCastle = moveObj.san === 'O-O' || moveObj.san === 'O-O-O';
+    const isCapture = Boolean(moveObj.captured);
+    const isPromotion = Boolean(moveObj.promotion);
+
+    let type = 'move';
+    let title = '';
+    let square = moveObj.to;
+
+    if (isCheckmate) {
+      type = 'check';
+      title = 'SKAKMAT! Kemenangan Mutlak!';
+      square = findKingSquare(chessInstance, chessInstance.turn()) || moveObj.to;
+      if (soundEnabledRef.current) playBattleSound('gameover');
+    } else if (isCheck) {
+      type = 'check';
+      title = 'SKAK! Raja Terancam!';
+      square = findKingSquare(chessInstance, chessInstance.turn()) || moveObj.to;
+      if (soundEnabledRef.current) playBattleSound('check');
+    } else if (isPromotion) {
+      type = 'promotion';
+      title = `PROMOSI! ${PIECE_NAMES_ID[moveObj.promotion] || 'Menteri'} Turun ke Medan!`;
+      if (soundEnabledRef.current) playBattleSound('capture');
+    } else if (isCapture) {
+      type = 'capture';
+      const attacker = PIECE_NAMES_ID[moveObj.piece] || 'Pasukan';
+      const victim = PIECE_NAMES_ID[moveObj.captured] || 'Lawan';
+      title = `SERANGAN! ${attacker} menaklukkan ${victim}!`;
+      if (soundEnabledRef.current) playBattleSound('capture');
+    } else if (isCastle) {
+      type = 'castle';
+      title = 'ROKADE! Benteng Pertahanan Aktif!';
+      if (soundEnabledRef.current) playBattleSound('castle');
+    } else {
+      if (soundEnabledRef.current) playBattleSound('move');
+    }
+
+    if (type !== 'move') {
+      setBattleEvent({ id: `${Date.now()}-${Math.random()}`, type, square, title });
+    }
+  }, []);
 
   // Live analysis state (used exclusively in AI mode)
   const [showLiveAnalysis, setShowLiveAnalysis] = useState(true);
@@ -261,6 +315,7 @@ export default function App() {
             setLastMove(lm);
             setPendingPromotion(null);
             setTimeLeft(turnTimeLimitRef.current);
+            triggerBattleFx(move, gameRef.current);
             syncGame();
           }
         } catch {
@@ -455,6 +510,7 @@ export default function App() {
         setPendingPromotion(null);
         setTimeLeft(turnTimeLimitRef.current);
         setCurrentHint(null);
+        triggerBattleFx(move, gameRef.current);
         syncGame();
 
         // Live move analysis in AI mode (always strictly stronger than AI difficulty)
@@ -1076,6 +1132,9 @@ export default function App() {
               timeLeft={timeLeft}
               tournamentMatch={tournamentMatch}
               analysisArrows={analysisArrows}
+              battleEvent={battleEvent}
+              soundEnabled={soundEnabled}
+              onToggleSound={() => setSoundEnabled((v) => !v)}
             />
           </section>
 
