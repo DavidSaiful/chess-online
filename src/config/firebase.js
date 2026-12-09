@@ -3,12 +3,14 @@ import { getDatabase } from 'firebase/database';
 
 const STORAGE_KEY = 'gm_chess_firebase_config_v1';
 
-// Anda juga bisa menempel konfigurasi Firebase langsung di sini sebelum push ke GitHub Pages:
+// Konfigurasi Firebase Realtime Database untuk Open Turnamen Online global:
 const STATIC_FIREBASE_CONFIG = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY || '',
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || '',
-  databaseURL: import.meta.env.VITE_FIREBASE_DATABASE_URL || '',
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || '',
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || 'catur-online-22fbf.firebaseapp.com',
+  databaseURL:
+    import.meta.env.VITE_FIREBASE_DATABASE_URL ||
+    'https://catur-online-22fbf-default-rtdb.asia-southeast1.firebasedatabase.app',
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || 'catur-online-22fbf',
   storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || '',
   messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '',
   appId: import.meta.env.VITE_FIREBASE_APP_ID || '',
