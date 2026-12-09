@@ -252,7 +252,137 @@ function describeMoveAction(move) {
   return parts.join(' ');
 }
 
-function findBestMoveWithScore(fen, depth = 2) {
+/**
+ * Map current AI difficulty to a strictly stronger analysis/hint engine profile:
+ * - AI Mudah  -> Saran Level Sedang (depth 2)
+ * - AI Sedang -> Saran Level Sulit (depth 3)
+ * - AI Sulit  -> Saran Level Grandmaster (depth 4 + quiescence tactical search)
+ */
+export function getAnalysisProfile(aiDifficulty = 'medium') {
+  if (aiDifficulty === 'easy') {
+    return {
+      depth: 2,
+      useQuiescence: false,
+      timeBudgetMs: 350,
+      label: 'Level Sedang',
+      shortLabel: 'Sedang',
+    };
+  }
+  if (aiDifficulty === 'medium') {
+    return {
+      depth: 3,
+      useQuiescence: false,
+      timeBudgetMs: 650,
+      label: 'Level Sulit',
+      shortLabel: 'Sulit',
+    };
+  }
+  return {
+    depth: 4,
+    useQuiescence: true,
+    timeBudgetMs: 1100,
+    label: 'Level Grandmaster',
+    shortLabel: 'Grandmaster',
+  };
+}
+
+/**
+ * Quiescence search on captures/promotions to prevent horizon blunders
+ * so Grandmaster hints outplay Hard AI in tactical exchanges.
+ */
+function quiescence(chess, alpha, beta, isMaximizing, qDepth, deadline) {
+  const standPat = evaluateBoard(chess);
+  if (qDepth <= 0 || chess.isGameOver() || Date.now() > deadline) {
+    return standPat;
+  }
+
+  if (isMaximizing) {
+    if (standPat >= beta) return beta;
+    if (standPat > alpha) alpha = standPat;
+  } else {
+    if (standPat <= alpha) return alpha;
+    if (standPat < beta) beta = standPat;
+  }
+
+  const tacticalMoves = orderMoves(
+    chess.moves({ verbose: true }).filter((m) => m.captured || m.promotion)
+  );
+
+  for (const move of tacticalMoves) {
+    chess.move(move);
+    const score = quiescence(chess, alpha, beta, !isMaximizing, qDepth - 1, deadline);
+    chess.undo();
+
+    if (isMaximizing) {
+      if (score >= beta) return beta;
+      if (score > alpha) alpha = score;
+    } else {
+      if (score <= alpha) return alpha;
+      if (score < beta) beta = score;
+    }
+  }
+
+  return isMaximizing ? alpha : beta;
+}
+
+function minimaxTimed(chess, depth, alpha, beta, isMaximizing, useQuiescence, deadline) {
+  if (chess.isGameOver()) {
+    return evaluateBoard(chess);
+  }
+  if (depth === 0 || Date.now() > deadline) {
+    return useQuiescence
+      ? quiescence(chess, alpha, beta, isMaximizing, 2, deadline)
+      : evaluateBoard(chess);
+  }
+
+  const moves = orderMoves(chess.moves({ verbose: true }));
+
+  if (isMaximizing) {
+    let maxEval = -Infinity;
+    for (const move of moves) {
+      chess.move(move);
+      const evaluation = minimaxTimed(
+        chess,
+        depth - 1,
+        alpha,
+        beta,
+        false,
+        useQuiescence,
+        deadline
+      );
+      chess.undo();
+      if (evaluation > maxEval) maxEval = evaluation;
+      if (evaluation > alpha) alpha = evaluation;
+      if (beta <= alpha || Date.now() > deadline) break;
+    }
+    return maxEval;
+  } else {
+    let minEval = Infinity;
+    for (const move of moves) {
+      chess.move(move);
+      const evaluation = minimaxTimed(
+        chess,
+        depth - 1,
+        alpha,
+        beta,
+        true,
+        useQuiescence,
+        deadline
+      );
+      chess.undo();
+      if (evaluation < minEval) minEval = evaluation;
+      if (evaluation < beta) beta = evaluation;
+      if (beta <= alpha || Date.now() > deadline) break;
+    }
+    return minEval;
+  }
+}
+
+/**
+ * Iterative-deepening superior search with time budget so Grandmaster hints
+ * reach depth 4 + quiescence cleanly without freezing the UI.
+ */
+function findBestMoveWithScore(fen, profile) {
   const chess = new Chess(fen);
   const moves = chess.moves({ verbose: true });
   if (moves.length === 0) {
@@ -260,25 +390,74 @@ function findBestMoveWithScore(fen, depth = 2) {
   }
 
   const isMaximizing = chess.turn() === 'w';
-  const ordered = orderMoves(moves);
+  const deadline = Date.now() + (profile.timeBudgetMs || 800);
+  let ordered = orderMoves(moves);
+
   let bestMove = ordered[0];
-  let bestScore = isMaximizing ? -Infinity : Infinity;
+  let bestScore = evaluateBoard(chess);
 
-  for (const move of ordered) {
-    chess.move(move);
-    const val = minimax(chess, Math.max(0, depth - 1), -Infinity, Infinity, !isMaximizing);
-    chess.undo();
+  // Iterative deepening from depth 2 up to target depth
+  const startDepth = Math.min(2, profile.depth);
+  for (let currentDepth = startDepth; currentDepth <= profile.depth; currentDepth++) {
+    let iterBestMove = ordered[0];
+    let iterBestScore = isMaximizing ? -Infinity : Infinity;
+    let alpha = -Infinity;
+    let beta = Infinity;
+    let aborted = false;
 
-    if (isMaximizing) {
-      if (val > bestScore) {
-        bestScore = val;
-        bestMove = move;
+    // Move previous iteration's best move to the very front for maximum pruning
+    if (bestMove) {
+      ordered = [
+        bestMove,
+        ...ordered.filter(
+          (m) =>
+            !(
+              m.from === bestMove.from &&
+              m.to === bestMove.to &&
+              (m.promotion || '') === (bestMove.promotion || '')
+            )
+        ),
+      ];
+    }
+
+    for (const move of ordered) {
+      if (currentDepth > startDepth && Date.now() > deadline) {
+        aborted = true;
+        break;
       }
+
+      chess.move(move);
+      const val = minimaxTimed(
+        chess,
+        Math.max(0, currentDepth - 1),
+        alpha,
+        beta,
+        !isMaximizing,
+        profile.useQuiescence,
+        deadline
+      );
+      chess.undo();
+
+      if (isMaximizing) {
+        if (val > iterBestScore) {
+          iterBestScore = val;
+          iterBestMove = move;
+        }
+        if (val > alpha) alpha = val;
+      } else {
+        if (val < iterBestScore) {
+          iterBestScore = val;
+          iterBestMove = move;
+        }
+        if (val < beta) beta = val;
+      }
+    }
+
+    if (!aborted) {
+      bestMove = iterBestMove;
+      bestScore = iterBestScore;
     } else {
-      if (val < bestScore) {
-        bestScore = val;
-        bestMove = move;
-      }
+      break;
     }
   }
 
@@ -286,18 +465,32 @@ function findBestMoveWithScore(fen, depth = 2) {
 }
 
 /**
- * Analyze a move just played by the human player against AI.
- * Returns classification, centipawn loss, evaluation score, arrows, and Indonesian explanation.
+ * Analyze a move just played by the human player against AI using a strictly stronger engine.
  */
-export function analyzePlayerMove(fenBefore, playedMove, fenAfter) {
+export function analyzePlayerMove(fenBefore, playedMove, fenAfter, aiDifficulty = 'medium') {
+  const profile = getAnalysisProfile(aiDifficulty);
+  // Keep automatic post-move analysis snappy (cap at 550ms) while still stronger than AI
+  const analysisProfile = {
+    ...profile,
+    timeBudgetMs: Math.min(profile.timeBudgetMs, 550),
+  };
   const mover = playedMove.color; // 'w' or 'b'
-  const { bestMove, bestScore } = findBestMoveWithScore(fenBefore, 2);
+  const { bestMove, bestScore } = findBestMoveWithScore(fenBefore, analysisProfile);
 
-  // Evaluate position after the player's actual move (depth 1 reply check)
+  // Evaluate position after the player's actual move at matching depth - 1
   const afterChess = new Chess(fenAfter);
+  const evalDepth = Math.max(1, analysisProfile.depth - 1);
   const playedScore = afterChess.isGameOver()
     ? evaluateBoard(afterChess)
-    : minimax(afterChess, 1, -Infinity, Infinity, afterChess.turn() === 'w');
+    : minimaxTimed(
+        afterChess,
+        evalDepth,
+        -Infinity,
+        Infinity,
+        afterChess.turn() === 'w',
+        analysisProfile.useQuiescence,
+        Date.now() + 250
+      );
 
   const isExactBest =
     bestMove &&
@@ -372,7 +565,8 @@ export function analyzePlayerMove(fenBefore, playedMove, fenAfter) {
       san: bestMove.san,
       from: bestMove.from,
       to: bestMove.to,
-      reason: `Saran lebih baik: ${bestMove.san} (${bestMove.from} → ${bestMove.to}). ${describeMoveAction(bestMove)}`,
+      levelLabel: profile.label,
+      reason: `Saran ${profile.label}: ${bestMove.san} (${bestMove.from} → ${bestMove.to}). ${describeMoveAction(bestMove)}`,
     };
   }
 
@@ -383,17 +577,19 @@ export function analyzePlayerMove(fenBefore, playedMove, fenAfter) {
     color: mover,
     quality,
     cpLoss: Math.round(cpLoss),
-    evalScore: playedScore, // White perspective centipawns
+    evalScore: playedScore,
+    levelLabel: profile.label,
     feedback,
     suggestion,
   };
 }
 
 /**
- * Compute a clear hint (best move + Indonesian explanation) for the current board position.
+ * Compute a superior hint (strictly stronger than current AI difficulty) + Indonesian explanation.
  */
-export function getPositionHint(fen) {
-  const { bestMove, bestScore } = findBestMoveWithScore(fen, 2);
+export function getPositionHint(fen, aiDifficulty = 'medium') {
+  const profile = getAnalysisProfile(aiDifficulty);
+  const { bestMove, bestScore } = findBestMoveWithScore(fen, profile);
   if (!bestMove) return null;
 
   return {
@@ -401,7 +597,8 @@ export function getPositionHint(fen) {
     from: bestMove.from,
     to: bestMove.to,
     evalScore: bestScore,
-    explanation: `Rekomendasi langkah: ${bestMove.san} (${bestMove.from} → ${bestMove.to}). ${describeMoveAction(bestMove)}`,
+    levelLabel: profile.label,
+    explanation: `Rekomendasi ${profile.label}: ${bestMove.san} (${bestMove.from} → ${bestMove.to}). ${describeMoveAction(bestMove)}`,
   };
 }
 

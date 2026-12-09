@@ -9,6 +9,7 @@ import TournamentHub from './components/TournamentHub';
 import {
   analyzePlayerMove,
   evaluateFenQuick,
+  getAnalysisProfile,
   getBestMove,
   getPositionHint,
 } from './engine/chessAI';
@@ -71,6 +72,7 @@ export default function App() {
   const [evalScore, setEvalScore] = useState(0);
   const [lastAnalysis, setLastAnalysis] = useState(null);
   const [currentHint, setCurrentHint] = useState(null);
+  const [isCalculatingHint, setIsCalculatingHint] = useState(false);
   const [analysisStats, setAnalysisStats] = useState({
     total: 0,
     best: 0,
@@ -455,10 +457,15 @@ export default function App() {
         setCurrentHint(null);
         syncGame();
 
-        // Live move analysis in AI mode
+        // Live move analysis in AI mode (always strictly stronger than AI difficulty)
         if (gameMode === 'ai') {
           if (move.color === playerColor) {
-            const analysis = analyzePlayerMove(fenBefore, move, fenAfter);
+            const analysis = analyzePlayerMove(
+              fenBefore,
+              move,
+              fenAfter,
+              aiDifficulty
+            );
             setLastAnalysis(analysis);
             setEvalScore(analysis.evalScore);
             setAnalysisStats((prev) => ({
@@ -503,17 +510,42 @@ export default function App() {
         return false;
       }
     },
-    [syncGame, gameMode, playerColor, multiplayer]
+    [syncGame, gameMode, playerColor, aiDifficulty, multiplayer]
+  );
+
+  const coachProfile = useMemo(
+    () => getAnalysisProfile(aiDifficulty),
+    [aiDifficulty]
   );
 
   const handleRequestHint = useCallback(() => {
-    if (gameMode !== 'ai' || isGameOver || isAiThinking || !isPlayerTurn) return;
-    const hint = getPositionHint(gameRef.current.fen());
-    if (hint) {
-      setCurrentHint(hint);
-      setShowLiveAnalysis(true);
+    if (
+      gameMode !== 'ai' ||
+      isGameOver ||
+      isAiThinking ||
+      !isPlayerTurn ||
+      isCalculatingHint
+    ) {
+      return;
     }
-  }, [gameMode, isGameOver, isAiThinking, isPlayerTurn]);
+    const targetFen = gameRef.current.fen();
+    setIsCalculatingHint(true);
+    setTimeout(() => {
+      const hint = getPositionHint(targetFen, aiDifficulty);
+      if (hint && gameRef.current.fen() === targetFen) {
+        setCurrentHint(hint);
+        setShowLiveAnalysis(true);
+      }
+      setIsCalculatingHint(false);
+    }, 20);
+  }, [
+    gameMode,
+    isGameOver,
+    isAiThinking,
+    isPlayerTurn,
+    isCalculatingHint,
+    aiDifficulty,
+  ]);
 
   // Trigger AI move
   useEffect(() => {
@@ -1080,6 +1112,8 @@ export default function App() {
               currentHint,
               onRequestHint: handleRequestHint,
               canRequestHint: !isGameOver && !isAiThinking && isPlayerTurn,
+              isCalculatingHint,
+              coachLevelLabel: coachProfile.label,
               stats: analysisStats,
             }}
           />

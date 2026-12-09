@@ -428,6 +428,8 @@ export default function Sidebar({
           currentHint={liveAnalysis.currentHint}
           onRequestHint={liveAnalysis.onRequestHint}
           canRequestHint={liveAnalysis.canRequestHint}
+          isCalculatingHint={liveAnalysis.isCalculatingHint}
+          coachLevelLabel={liveAnalysis.coachLevelLabel}
           analysisStats={liveAnalysis.stats}
         />
       )}
