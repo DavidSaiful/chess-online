@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Chessboard } from 'react-chessboard';
 import {
   Bot,
@@ -8,12 +8,14 @@ import {
   Globe,
   Grid2x2,
   Shield,
+  Sparkles,
   Swords,
   User,
   Volume2,
   VolumeX,
 } from 'lucide-react';
 import { PIECE_NAMES_ID, PIECE_UNICODE } from '../utils/chessHelpers';
+import { createUltimatePieces } from './UltimatePieces';
 
 const PROMOTION_PIECES = ['q', 'r', 'b', 'n'];
 
@@ -174,10 +176,13 @@ export default function ChessBoardArea({
   battleEvent = null,
   soundEnabled = true,
   onToggleSound,
+  sessionScore = { white: 0, black: 0 },
 }) {
   const [is3DBattle, setIs3DBattle] = useState(true);
   const [activeFx, setActiveFx] = useState(null);
   const [isShaking, setIsShaking] = useState(false);
+
+  const ultimatePieces = useMemo(() => createUltimatePieces(), []);
 
   // Trigger dramatic battle clash FX & shake when a capture/check/castle/promotion occurs
   useEffect(() => {
@@ -230,6 +235,7 @@ export default function ChessBoardArea({
     id: 'grandmaster-dark-board',
     position: fen,
     boardOrientation,
+    pieces: is3DBattle ? ultimatePieces : undefined,
     squareStyles,
     arrows: analysisArrows,
     clearArrowsOnPositionChange: false,
@@ -244,33 +250,33 @@ export default function ChessBoardArea({
     boardStyle: {
       borderRadius: '8px',
       boxShadow: is3DBattle
-        ? 'inset 0 0 0 2px rgba(217, 119, 6, 0.35)'
+        ? 'inset 0 0 0 2px rgba(234, 179, 8, 0.55)'
         : '0 20px 50px -12px rgba(0, 0, 0, 0.75)',
     },
     lightSquareStyle: {
-      backgroundColor: is3DBattle ? '#d7c8ab' : '#d9e0d4',
+      backgroundColor: is3DBattle ? '#efe6d2' : '#d9e0d4',
       backgroundImage: is3DBattle
-        ? 'linear-gradient(135deg, rgba(255,255,255,0.16) 0%, rgba(120,85,45,0.08) 100%)'
+        ? 'linear-gradient(135deg, rgba(255,255,255,0.55) 0%, rgba(214,193,152,0.22) 52%, rgba(255,250,235,0.35) 100%)'
         : undefined,
     },
     darkSquareStyle: {
-      backgroundColor: is3DBattle ? '#434b44' : '#587a5e',
+      backgroundColor: is3DBattle ? '#2f2217' : '#587a5e',
       backgroundImage: is3DBattle
-        ? 'linear-gradient(135deg, rgba(255,255,255,0.04) 0%, rgba(0,0,0,0.22) 100%)'
+        ? 'linear-gradient(135deg, rgba(161,115,52,0.22) 0%, rgba(34,22,13,0.45) 55%, rgba(12,8,5,0.65) 100%)'
         : undefined,
     },
     dropSquareStyle: {
       boxShadow: is3DBattle
-        ? 'inset 0 0 2px 4px rgba(245, 158, 11, 0.85)'
+        ? 'inset 0 0 3px 4px rgba(250, 204, 21, 0.9)'
         : 'inset 0 0 1px 4px rgba(16, 185, 129, 0.8)',
     },
     lightSquareNotationStyle: {
-      color: is3DBattle ? '#594832' : '#46634b',
-      fontWeight: 700,
+      color: is3DBattle ? '#6b4c24' : '#46634b',
+      fontWeight: 800,
     },
     darkSquareNotationStyle: {
-      color: is3DBattle ? '#d8c9ac' : '#dce3d7',
-      fontWeight: 700,
+      color: is3DBattle ? '#f3d285' : '#dce3d7',
+      fontWeight: 800,
     },
   };
 
@@ -280,20 +286,20 @@ export default function ChessBoardArea({
 
   return (
     <div className="w-full max-w-[610px] mx-auto flex flex-col gap-3">
-      {/* Top Battlefield Controls Strip (3D War Mode vs 2D + Battle Sound) */}
-      <div className="flex items-center justify-between gap-2 px-0.5">
+      {/* Top Battlefield Controls Strip + Ultimate Scoreboard */}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
         <div className="inline-flex items-center rounded-xl border border-slate-800 bg-[#13161d] p-1 gap-1">
           <button
             type="button"
             onClick={() => setIs3DBattle(true)}
             className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-all cursor-pointer ${
               is3DBattle
-                ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-slate-950 shadow-sm'
+                ? 'bg-gradient-to-r from-amber-400 via-yellow-500 to-amber-600 text-slate-950 shadow-sm'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
             <Box className="h-3.5 w-3.5" />
-            <span>3D Perang</span>
+            <span>Ultimate 3D</span>
           </button>
           <button
             type="button"
@@ -309,6 +315,15 @@ export default function ChessBoardArea({
           </button>
         </div>
 
+        {/* Ultimate White vs Black Score Pill */}
+        <div className="inline-flex items-center gap-2 rounded-xl border border-amber-500/30 bg-gradient-to-r from-[#1a1611] via-[#151820] to-[#1a1611] px-3 py-1 text-[11px] font-bold tracking-wide">
+          <span className="text-slate-100">WHITE</span>
+          <span className="font-mono-chess text-amber-300">
+            {sessionScore.white} - {sessionScore.black}
+          </span>
+          <span className="text-amber-400">BLACK</span>
+        </div>
+
         <button
           type="button"
           onClick={onToggleSound}
@@ -322,12 +337,12 @@ export default function ChessBoardArea({
           {soundEnabled ? (
             <>
               <Volume2 className="h-3.5 w-3.5" />
-              <span>Suara Perang</span>
+              <span className="hidden sm:inline">Suara</span>
             </>
           ) : (
             <>
               <VolumeX className="h-3.5 w-3.5" />
-              <span>Suara Mati</span>
+              <span className="hidden sm:inline">Bisu</span>
             </>
           )}
         </button>
@@ -409,14 +424,16 @@ export default function ChessBoardArea({
                 key={activeFx.id}
                 className="pointer-events-none absolute inset-0 z-20 overflow-hidden rounded-lg"
               >
-                {/* Expanding Shockwave Ring */}
+                {/* Expanding Shockwave Ring (White Celestial Light vs Black Crimson-Gold) */}
                 <div
                   className={`animate-clash-ring absolute h-16 w-16 sm:h-20 sm:w-20 rounded-full border-4 ${
                     activeFx.type === 'check'
-                      ? 'border-rose-500 bg-rose-500/25 shadow-[0_0_24px_rgba(244,63,94,0.9)]'
+                      ? 'border-rose-500 bg-rose-500/25 shadow-[0_0_28px_rgba(244,63,94,0.95)]'
                       : activeFx.type === 'castle'
                         ? 'border-sky-400 bg-sky-400/20 shadow-[0_0_24px_rgba(56,189,248,0.85)]'
-                        : 'border-amber-400 bg-orange-500/30 shadow-[0_0_28px_rgba(245,158,11,0.95)]'
+                        : activeFx.attackerColor === 'w'
+                          ? 'border-yellow-200 bg-white/30 shadow-[0_0_32px_rgba(255,250,220,0.98)]'
+                          : 'border-rose-500 bg-amber-500/30 shadow-[0_0_30px_rgba(239,68,68,0.95)]'
                   }`}
                   style={{
                     left: `${fxCoords.left}%`,
@@ -428,10 +445,12 @@ export default function ChessBoardArea({
                 <div
                   className={`animate-clash-icon absolute flex h-11 w-11 items-center justify-center rounded-full shadow-lg ${
                     activeFx.type === 'check'
-                      ? 'bg-rose-600/90 text-white'
+                      ? 'bg-rose-600/95 text-white'
                       : activeFx.type === 'castle'
-                        ? 'bg-sky-600/90 text-white'
-                        : 'bg-gradient-to-br from-amber-400 to-orange-600 text-slate-950'
+                        ? 'bg-sky-600/95 text-white'
+                        : activeFx.attackerColor === 'w'
+                          ? 'bg-gradient-to-br from-white via-amber-100 to-yellow-400 text-slate-950'
+                          : 'bg-gradient-to-br from-rose-600 via-red-700 to-amber-500 text-white'
                   }`}
                   style={{
                     left: `${fxCoords.left}%`,
@@ -442,6 +461,8 @@ export default function ChessBoardArea({
                     <Flame className="h-6 w-6" />
                   ) : activeFx.type === 'castle' ? (
                     <Shield className="h-6 w-6" />
+                  ) : activeFx.attackerColor === 'w' ? (
+                    <Sparkles className="h-6 w-6" />
                   ) : (
                     <Swords className="h-6 w-6" />
                   )}

@@ -70,6 +70,8 @@ export default function App() {
   const [syncNotice, setSyncNotice] = useState('');
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [battleEvent, setBattleEvent] = useState(null);
+  const [sessionScore, setSessionScore] = useState({ white: 0, black: 0 });
+  const scoreRecordedRef = useRef(false);
   const soundEnabledRef = useRef(true);
 
   useEffect(() => {
@@ -117,7 +119,13 @@ export default function App() {
     }
 
     if (type !== 'move') {
-      setBattleEvent({ id: `${Date.now()}-${Math.random()}`, type, square, title });
+      setBattleEvent({
+        id: `${Date.now()}-${Math.random()}`,
+        type,
+        square,
+        title,
+        attackerColor: moveObj.color,
+      });
     }
   }, []);
 
@@ -172,6 +180,7 @@ export default function App() {
       setIsAiThinking(false);
       setTimedOutColor(null);
       setResignedColor(null);
+      scoreRecordedRef.current = false;
       setShowGameOverModal(false);
       setTimeLeft(limit);
       setEvalScore(0);
@@ -491,10 +500,17 @@ export default function App() {
   useEffect(() => {
     if (view === 'game' && status.isOver) {
       setShowGameOverModal(true);
+      if (!scoreRecordedRef.current && (status.winner === 'w' || status.winner === 'b')) {
+        scoreRecordedRef.current = true;
+        setSessionScore((prev) => ({
+          white: prev.white + (status.winner === 'w' ? 1 : 0),
+          black: prev.black + (status.winner === 'b' ? 1 : 0),
+        }));
+      }
     } else {
       setShowGameOverModal(false);
     }
-  }, [status.isOver, view]);
+  }, [status.isOver, status.winner, view]);
 
   // Execute a local move and broadcast to PeerJS or Tournament Firebase DB
   const executeMove = useCallback(
@@ -1135,6 +1151,7 @@ export default function App() {
               battleEvent={battleEvent}
               soundEnabled={soundEnabled}
               onToggleSound={() => setSoundEnabled((v) => !v)}
+              sessionScore={sessionScore}
             />
           </section>
 
