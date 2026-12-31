@@ -101,3 +101,19 @@ Proyek ini sudah dilengkapi konfigurasi `base: './'` di `vite.config.js` dan wor
 ## Lisensi
 
 MIT License. Bebas digunakan dan dikembangkan lebih lanjut.
+
+## Revisi v2 — Catur 2D dan pemutar musik (Vercel)
+- Papan 2D permanen; efek gerakan/capture dan skor dari versi lama tetap ada.
+- Pemutar lagu lokal: upload, playlist, volume, seek, kecepatan 0.5/0.75/1/1.5/2, pengulangan 1/5/10/tanpa batas. Pengulangan berlaku pada lagu aktif, bukan seluruh playlist. Lagu dan lirik disimpan di IndexedDB per browser/origin.
+- Lirik berasal dari input pengguna atau file LRC/TXT. LRC dengan timestamp otomatis menyorot baris sesuai waktu audio. Tidak mengambil lirik dari internet dan tidak mengekstrak vokal otomatis.
+- Penerjemahan memakai Translator dan LanguageDetector bawaan Chrome, tanpa API key. Chrome harus mendukung fitur AI lokal dan pasangan bahasa sumber ke Indonesia; model bahasa dapat perlu diunduh. Jika diminta, klik tombol Deteksi & Terjemahkan lagi setelah bahasa terdeteksi. Jika gagal, pilih bahasa sumber manual atau masukkan terjemahan manual. Terjemahan disimpan per lagu.
+- Papan permainan, mode AI, multiplayer dan turnamen dipertahankan dari source awal. Pengujian multiplayer/Firebase end-to-end perlu dilakukan oleh pemilik setelah deploy.
+- URL Vercel dipilih di Dashboard Vercel, bukan di source code. Konfigurasi build ada di vercel.json (Vite, dist). Tombol link repository GitHub di header dihapus. Jika ingin URL GitHub Pages lama tidak aktif lagi, nonaktifkan GitHub Pages di Settings setelah memastikan deployment Vercel berfungsi. Workflow lama tetap dipertahankan agar tidak mengganggu situs lama sebelum migrasi diverifikasi.
+
+### Pengujian lokal melalui VS Code (Windows)
+1. Buka folder repository yang sudah di-clone melalui File > Open Folder.
+2. Jalankan Terminal > New Terminal.
+3. Jalankan `npm ci`, `npm run dev`, lalu buka URL localhost yang muncul.
+4. Uji lobi, permainan catur, upload audio milik Anda, kecepatan/pengulangan, lirik manual/LRC, terjemahan dengan Chrome terbaru. Jika model belum tersedia, ikuti pesan pada pemutar.
+5. Jalankan `node --test tests/musicLibrary.test.js` dan `npm run build`.
+6. Periksa perubahan di Source Control, stage, commit pesan yang jelas, kemudian Push/Sync Changes. Vercel akan membangun commit baru pada branch produksi yang terhubung.

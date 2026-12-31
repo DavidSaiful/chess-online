@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
-import { Crown, Github, Home, Trophy, Wifi } from 'lucide-react';
+import { Crown, Home, Trophy, Wifi } from 'lucide-react';
 import ChessBoardArea from './components/ChessBoardArea';
+import MusicPlayer from './components/MusicPlayer';
 import Sidebar from './components/Sidebar';
 import GameOverModal from './components/GameOverModal';
 import Lobby from './components/Lobby';
@@ -1025,7 +1026,7 @@ export default function App() {
           : 'Mode: 1 Perangkat';
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#0e1014] text-slate-100">
+    <div className="min-h-screen flex flex-col bg-[#0e1014] text-slate-100 pb-24">
       {/* Top Navbar */}
       <header className="border-b border-slate-800/80 bg-[#11141b]/90 backdrop-blur-md sticky top-0 z-20">
         <div className="mx-auto max-w-6xl px-4 sm:px-6 h-14 flex items-center justify-between">
@@ -1088,15 +1089,7 @@ export default function App() {
               </button>
             )}
 
-            <a
-              href="https://github.com/DavidSaiful/chess-online"
-              target="_blank"
-              rel="noreferrer"
-              className="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-[#151922] px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:border-slate-700 hover:text-white transition-colors"
-              title="Repositori GitHub"
-            >
-              <Github className="h-3.5 w-3.5" />
-            </a>
+
           </div>
         </div>
       </header>
@@ -1195,6 +1188,8 @@ export default function App() {
           />
         </main>
       )}
+
+      <MusicPlayer />
 
       {/* Game Over Modal */}
       {view === 'game' && showGameOverModal && (

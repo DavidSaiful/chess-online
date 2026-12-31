@@ -31,59 +31,13 @@
   background: #3e4659;
 }
 
-/* ============================================================
-   3D BATTLEFIELD CHESS ANIMATIONS & EFFECTS
-   ============================================================ */
-
-.battle-stage-3d {
-  perspective: 1200px;
-}
-
-.battle-board-3d {
-  transform: rotateX(18deg);
-  transform-style: preserve-3d;
-  transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 420ms ease;
-  box-shadow:
-    0 10px 0 0 #3a2a16,
-    0 15px 0 0 #18120c,
-    0 30px 60px -10px rgba(0, 0, 0, 0.9),
-    0 0 42px -4px rgba(234, 179, 8, 0.28);
-}
-
-.battle-board-2d {
-  transform: rotateX(0deg);
-  transition: transform 380ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 380ms ease;
-}
-
-/* 3D piece depth shadows & subtle lift inside Ultimate 3D mode */
-.battle-board-3d svg {
-  filter: drop-shadow(0 6px 4px rgba(0, 0, 0, 0.65));
-  transition: transform 160ms ease, filter 160ms ease;
-}
-
-.battle-board-3d [data-square]:hover svg {
-  transform: translateY(-3px) scale(1.04);
-}
-
-/* Board shake on capture or check */
-@keyframes battleShake {
-  0%, 100% { transform: rotateX(17deg) translate3d(0, 0, 0); }
-  20% { transform: rotateX(17deg) translate3d(-4px, 2px, 0); }
-  40% { transform: rotateX(17deg) translate3d(4px, -2px, 0); }
-  60% { transform: rotateX(17deg) translate3d(-3px, 1px, 0); }
-  80% { transform: rotateX(17deg) translate3d(2px, -1px, 0); }
-}
-
+/* 2D board animations */
 @keyframes battleShake2d {
   0%, 100% { transform: translate3d(0, 0, 0); }
   20% { transform: translate3d(-4px, 2px, 0); }
   40% { transform: translate3d(4px, -2px, 0); }
   60% { transform: translate3d(-3px, 1px, 0); }
   80% { transform: translate3d(2px, -1px, 0); }
-}
-
-.animate-battle-shake-3d {
-  animation: battleShake 320ms cubic-bezier(0.36, 0.07, 0.19, 0.97);
 }
 
 .animate-battle-shake-2d {
@@ -143,23 +97,6 @@
   }
 }
 
-@keyframes emberFloat {
-  0% {
-    transform: translateY(0) scale(1);
-    opacity: 0;
-  }
-  20% {
-    opacity: 0.7;
-  }
-  80% {
-    opacity: 0.4;
-  }
-  100% {
-    transform: translateY(-42px) scale(0.3);
-    opacity: 0;
-  }
-}
-
 .animate-clash-ring {
   animation: clashRing 620ms ease-out forwards;
 }
@@ -172,6 +109,3 @@
   animation: battleBannerSlide 1900ms ease-out forwards;
 }
 
-.ember-dot {
-  animation: emberFloat 3.4s ease-in-out infinite;
-}

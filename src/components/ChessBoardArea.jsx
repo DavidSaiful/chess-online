@@ -1,8 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Chessboard } from 'react-chessboard';
 import {
   Bot,
-  Box,
   Clock,
   Flame,
   Globe,
@@ -15,17 +14,8 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { PIECE_NAMES_ID, PIECE_UNICODE } from '../utils/chessHelpers';
-import { createUltimatePieces } from './UltimatePieces';
 
 const PROMOTION_PIECES = ['q', 'r', 'b', 'n'];
-
-const EMBER_POSITIONS = [
-  { left: '12%', bottom: '8%', delay: '0s' },
-  { left: '28%', bottom: '4%', delay: '1.1s' },
-  { left: '54%', bottom: '6%', delay: '0.5s' },
-  { left: '76%', bottom: '9%', delay: '1.8s' },
-  { left: '89%', bottom: '5%', delay: '0.9s' },
-];
 
 /**
  * Convert algebraic square (e.g. 'e4') to percentage (left%, top%) on the 8x8 board.
@@ -55,7 +45,6 @@ function PlayerBar({
   capturedPieces,
   turnTimeLimit,
   timeLeft,
-  is3DBattle,
 }) {
   const showTimer = turnTimeLimit > 0;
   const displayedSeconds = isActive ? Math.max(0, Math.ceil(timeLeft)) : turnTimeLimit;
@@ -68,9 +57,7 @@ function PlayerBar({
         isCritical
           ? 'border-rose-500/60 bg-rose-950/25 shadow-sm shadow-rose-500/10'
           : isActive
-            ? is3DBattle
-              ? 'border-amber-500/45 bg-gradient-to-r from-[#1c1814] to-[#161922] shadow-sm shadow-amber-500/10'
-              : 'border-emerald-500/40 bg-[#171c24] shadow-sm shadow-emerald-500/5'
+            ? 'border-emerald-500/40 bg-[#171c24] shadow-sm shadow-emerald-500/5'
             : 'border-slate-800/80 bg-[#13161d]'
       }`}
     >
@@ -97,16 +84,10 @@ function PlayerBar({
             </span>
             {isActive && (
               <span
-                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                  is3DBattle
-                    ? 'bg-amber-500/15 text-amber-300'
-                    : 'bg-emerald-500/15 text-emerald-400'
-                }`}
+                className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold bg-emerald-500/15 text-emerald-400"
               >
                 <span
-                  className={`h-1.5 w-1.5 rounded-full animate-pulse ${
-                    is3DBattle ? 'bg-amber-400' : 'bg-emerald-400'
-                  }`}
+                  className="h-1.5 w-1.5 rounded-full animate-pulse bg-emerald-400"
                 />
                 Giliran
               </span>
@@ -178,11 +159,9 @@ export default function ChessBoardArea({
   onToggleSound,
   sessionScore = { white: 0, black: 0 },
 }) {
-  const [is3DBattle, setIs3DBattle] = useState(true);
   const [activeFx, setActiveFx] = useState(null);
   const [isShaking, setIsShaking] = useState(false);
 
-  const ultimatePieces = useMemo(() => createUltimatePieces(), []);
 
   // Trigger dramatic battle clash FX & shake when a capture/check/castle/promotion occurs
   useEffect(() => {
@@ -235,7 +214,6 @@ export default function ChessBoardArea({
     id: 'grandmaster-dark-board',
     position: fen,
     boardOrientation,
-    pieces: is3DBattle ? ultimatePieces : undefined,
     squareStyles,
     arrows: analysisArrows,
     clearArrowsOnPositionChange: false,
@@ -247,37 +225,12 @@ export default function ChessBoardArea({
     showAnimations: true,
     animationDurationInMs: 240,
     showNotation: true,
-    boardStyle: {
-      borderRadius: '8px',
-      boxShadow: is3DBattle
-        ? 'inset 0 0 0 2px rgba(234, 179, 8, 0.55)'
-        : '0 20px 50px -12px rgba(0, 0, 0, 0.75)',
-    },
-    lightSquareStyle: {
-      backgroundColor: is3DBattle ? '#efe6d2' : '#d9e0d4',
-      backgroundImage: is3DBattle
-        ? 'linear-gradient(135deg, rgba(255,255,255,0.55) 0%, rgba(214,193,152,0.22) 52%, rgba(255,250,235,0.35) 100%)'
-        : undefined,
-    },
-    darkSquareStyle: {
-      backgroundColor: is3DBattle ? '#2f2217' : '#587a5e',
-      backgroundImage: is3DBattle
-        ? 'linear-gradient(135deg, rgba(161,115,52,0.22) 0%, rgba(34,22,13,0.45) 55%, rgba(12,8,5,0.65) 100%)'
-        : undefined,
-    },
-    dropSquareStyle: {
-      boxShadow: is3DBattle
-        ? 'inset 0 0 3px 4px rgba(250, 204, 21, 0.9)'
-        : 'inset 0 0 1px 4px rgba(16, 185, 129, 0.8)',
-    },
-    lightSquareNotationStyle: {
-      color: is3DBattle ? '#6b4c24' : '#46634b',
-      fontWeight: 800,
-    },
-    darkSquareNotationStyle: {
-      color: is3DBattle ? '#f3d285' : '#dce3d7',
-      fontWeight: 800,
-    },
+    boardStyle: { borderRadius: '8px', boxShadow: '0 20px 50px -12px rgba(0,0,0,0.75)' },
+    lightSquareStyle: { backgroundColor: '#d9e0d4' },
+    darkSquareStyle: { backgroundColor: '#587a5e' },
+    dropSquareStyle: { boxShadow: 'inset 0 0 1px 4px rgba(16,185,129,0.8)' },
+    lightSquareNotationStyle: { color: '#46634b', fontWeight: 800 },
+    darkSquareNotationStyle: { color: '#dce3d7', fontWeight: 800 },
   };
 
   const fxCoords = activeFx?.square
@@ -286,36 +239,11 @@ export default function ChessBoardArea({
 
   return (
     <div className="w-full max-w-[610px] mx-auto flex flex-col gap-3">
-      {/* Top Battlefield Controls Strip + Ultimate Scoreboard */}
+      {/* Top Battlefield Controls Strip + Scoreboard */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
-        <div className="inline-flex items-center rounded-xl border border-slate-800 bg-[#13161d] p-1 gap-1">
-          <button
-            type="button"
-            onClick={() => setIs3DBattle(true)}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-all cursor-pointer ${
-              is3DBattle
-                ? 'bg-gradient-to-r from-amber-400 via-yellow-500 to-amber-600 text-slate-950 shadow-sm'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <Box className="h-3.5 w-3.5" />
-            <span>Ultimate 3D</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setIs3DBattle(false)}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-all cursor-pointer ${
-              !is3DBattle
-                ? 'bg-emerald-500 text-slate-950 shadow-sm'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <Grid2x2 className="h-3.5 w-3.5" />
-            <span>2D Klasik</span>
-          </button>
-        </div>
+        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-400"><Grid2x2 className="h-4 w-4" /> 2D Klasik</span>
 
-        {/* Ultimate White vs Black Score Pill */}
+        {/* White vs Black Score Pill */}
         <div className="inline-flex items-center gap-2 rounded-xl border border-amber-500/30 bg-gradient-to-r from-[#1a1611] via-[#151820] to-[#1a1611] px-3 py-1 text-[11px] font-bold tracking-wide">
           <span className="text-slate-100">WHITE</span>
           <span className="font-mono-chess text-amber-300">
@@ -361,59 +289,10 @@ export default function ChessBoardArea({
         }
         turnTimeLimit={turnTimeLimit}
         timeLeft={timeLeft}
-        is3DBattle={is3DBattle}
       />
 
-      {/* 3D Battlefield Stage */}
-      <div className="relative battle-stage-3d py-1">
-        {/* Ambient War Glow & Floating Embers in 3D Mode */}
-        {is3DBattle && (
-          <div className="pointer-events-none absolute -inset-2 rounded-3xl overflow-hidden -z-10">
-            <div
-              className={`absolute inset-0 transition-opacity duration-500 ${
-                activeFx?.type === 'check'
-                  ? 'bg-[radial-gradient(circle_at_50%_50%,rgba(239,68,68,0.28),transparent_70%)]'
-                  : 'bg-[radial-gradient(circle_at_50%_55%,rgba(217,119,6,0.18),rgba(180,83,9,0.06)_45%,transparent_72%)]'
-              }`}
-            />
-            {EMBER_POSITIONS.map((em, idx) => (
-              <span
-                key={idx}
-                className="ember-dot absolute h-1.5 w-1.5 rounded-full bg-amber-400/80 shadow-[0_0_8px_rgba(245,158,11,0.9)]"
-                style={{
-                  left: em.left,
-                  bottom: em.bottom,
-                  animationDelay: em.delay,
-                }}
-              />
-            ))}
-          </div>
-        )}
-
-        {/* Board Frame with 3D War Table Bevel */}
-        <div
-          className={`relative rounded-2xl p-2.5 sm:p-3.5 ${
-            is3DBattle
-              ? 'border-2 border-amber-700/50 bg-gradient-to-b from-[#2b241c] via-[#1c1814] to-[#12100d] battle-board-3d'
-              : 'border border-slate-800/90 bg-[#14171f] shadow-2xl shadow-black/50 battle-board-2d'
-          } ${
-            isShaking
-              ? is3DBattle
-                ? 'animate-battle-shake-3d'
-                : 'animate-battle-shake-2d'
-              : ''
-          }`}
-        >
-          {/* Decorative bronze corner rivets in 3D War Mode */}
-          {is3DBattle && (
-            <>
-              <span className="pointer-events-none absolute left-1.5 top-1.5 h-2 w-2 rounded-full bg-amber-500/60 ring-1 ring-amber-300/40" />
-              <span className="pointer-events-none absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-amber-500/60 ring-1 ring-amber-300/40" />
-              <span className="pointer-events-none absolute left-1.5 bottom-1.5 h-2 w-2 rounded-full bg-amber-500/60 ring-1 ring-amber-300/40" />
-              <span className="pointer-events-none absolute right-1.5 bottom-1.5 h-2 w-2 rounded-full bg-amber-500/60 ring-1 ring-amber-300/40" />
-            </>
-          )}
-
+      <div className="relative py-1">
+        <div className={`relative rounded-2xl p-2.5 sm:p-3.5 border border-slate-800/90 bg-[#14171f] shadow-2xl shadow-black/50 ${isShaking ? 'animate-battle-shake-2d' : ''}`}>
           {/* Chessboard + Impact Overlay */}
           <div className="relative w-full aspect-square">
             <Chessboard options={boardOptions} />
@@ -537,7 +416,7 @@ export default function ChessBoardArea({
       </div>
 
       {/* Bottom Player Bar */}
-      <div className={is3DBattle ? 'mt-2' : ''}>
+      <div>
         <PlayerBar
           label={getPlayerLabel(bottomColor)}
           color={bottomColor}
@@ -550,8 +429,7 @@ export default function ChessBoardArea({
           }
           turnTimeLimit={turnTimeLimit}
           timeLeft={timeLeft}
-          is3DBattle={is3DBattle}
-        />
+          />
       </div>
     </div>
   );
