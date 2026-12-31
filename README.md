@@ -117,3 +117,25 @@ MIT License. Bebas digunakan dan dikembangkan lebih lanjut.
 4. Uji lobi, permainan catur, upload audio milik Anda, kecepatan/pengulangan, lirik manual/LRC, terjemahan dengan Chrome terbaru. Jika model belum tersedia, ikuti pesan pada pemutar.
 5. Jalankan `node --test tests/musicLibrary.test.js` dan `npm run build`.
 6. Periksa perubahan di Source Control, stage, commit pesan yang jelas, kemudian Push/Sync Changes. Vercel akan membangun commit baru pada branch produksi yang terhubung.
+
+## V3 — Editor LRC terintegrasi
+1. Tambahkan lagu dari perangkat sendiri melalui pemutar musik, pilih lagunya, lalu buka **Editor LRC**.
+2. Tempel lirik milik Anda (satu baris per lirik) atau impor .lrc/.txt.
+3. Putar musik dan pilih baris. Tekan **Tandai waktu sekarang** (atau F8 jika diterima browser). Timestamp menggunakan posisi audio, termasuk ketika kecepatan bukan 1x. Pemilihan berpindah ke baris berikutnya.
+4. Ubah timestamp secara manual dengan format mm:ss.xx, gunakan tombol putar pada baris untuk seek, tambah/hapus baris dan urutkan bila diperlukan.
+5. Preview karaoke menunjukkan baris aktif. Simpan LRC untuk sinkronisasi penuh atau pilih Simpan TXT untuk teks tanpa timestamp. Ekspor TXT/LRC langsung ke perangkat.
+6. Lirik tersimpan di IndexedDB per lagu. Terjemahan lokal Chrome tetap tersedia dari panel lirik dan dapat dijalankan otomatis bila model kompatibel tersedia; terjemahan lama dipertahankan jika hanya timestamp berubah. Editor tidak melakukan transkripsi vokal atau mengambil lirik dari internet.
+7. Uji semua fungsi dengan `node --test tests/*.test.js` serta `npm run build`.
+
+### Push patch V2 → V3 lewat PowerShell
+Di folder repository V2 yang sudah di-clone, pastikan `git status` bersih. Download patch V2 ke V3 lalu jalankan:
+```powershell
+git apply --check "$env:USERPROFILE\Downloads\chess-online-v3-from-v2.patch"
+git apply "$env:USERPROFILE\Downloads\chess-online-v3-from-v2.patch"
+npm ci
+npm run build
+git add -A
+git commit -m "Add integrated LRC lyric editor"
+git push origin main
+```
+Pastikan deployment produksi di Vercel berhasil. Jika pemeriksaan patch gagal, jangan memaksa apply atau reset data; gunakan source yang cocok dengan versi repository.

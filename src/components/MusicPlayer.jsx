@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Music, Play, Pause, SkipBack, SkipForward, ChevronDown, ChevronUp, Upload, Trash2, Languages, Volume2, X } from 'lucide-react';
 import { loadTracks, saveTrack, deleteTrack, parseLyrics, activeLyric, repeatAfterEnd } from '../utils/musicLibrary';
+import LrcEditor from './LrcEditor';
 
 const speeds = [0.5, 0.75, 1, 1.5, 2];
 const repeats = ['1', '5', '10', 'infinite'];
@@ -25,7 +26,7 @@ export default function MusicPlayer() {
   const [duration,setDuration] = useState(0);
   const [count,setCount] = useState(0);
   const [message,setMessage] = useState('');
-  const [draft,setDraft] = useState('');
+  const [editorRaw,setEditorRaw] = useState(null);
   const [manual,setManual] = useState('');
   const [showEdit,setShowEdit] = useState(false);
   const [mode,setMode] = useState('both');
@@ -65,7 +66,7 @@ export default function MusicPlayer() {
   // Only replace the audio source when the actual track changes.
   },[track?.id,track?.file]);
   useEffect(()=>{if(audio.current){audio.current.playbackRate=speed;audio.current.volume=volume;}},[speed,volume]);
-  useEffect(()=>{if(track){setDraft(track.lyrics||'');setManual((track.translation||[]).join('\n'));setSource(track.source||'auto');}else{setDraft('');setManual('');setSource('auto');}},[track?.id,track?.lyrics,track?.translation,track?.source]);
+  useEffect(()=>{if(track){setManual((track.translation||[]).join('\n'));setSource(track.source||'auto');}else{setManual('');setSource('auto');}},[track?.id,track?.lyrics,track?.translation,track?.source]);
   useEffect(()=>{if(active>=0 && open)currentLine.current?.scrollIntoView({block:'nearest',behavior:'smooth'});},[active,open,full]);
 
   async function updateTrack(updated) {
@@ -87,7 +88,7 @@ export default function MusicPlayer() {
   }
   function choose(newId,play=true) {
     if(newId===id){const el=audio.current;if(el){el.currentTime=0;setCount(0);finished.current=false;if(play)el.play().catch(()=>setMessage('Tekan Putar untuk memulai.'));}return;}
-    autoPlay.current=play;setId(newId);setShowEdit(false);setMessage('');
+    autoPlay.current=play;setId(newId);setShowEdit(false);setEditorRaw(null);setMessage('');
   }
   async function remove(item) {
     if(item.id===id){autoPlay.current=false;setId(tracks.find(t=>t.id!==id)?.id||'');}
@@ -152,13 +153,24 @@ export default function MusicPlayer() {
     }catch(e){setMessage(e.message||'Penerjemahan gagal. Gunakan terjemahan manual.');}
     finally{translator?.destroy();translating.current=false;setBusy(false);setProgress('');}
   }
+  function seek(time) {
+    if(!audio.current || !Number.isFinite(time)) return;
+    const max = Number.isFinite(audio.current.duration) ? audio.current.duration : Number.MAX_SAFE_INTEGER;
+    audio.current.currentTime = Math.min(max, Math.max(0,time));
+    setPosition(audio.current.currentTime);
+  }
   async function storeLyrics(raw) {
     if(!track||busy)return;
-    const item={...track,lyrics:raw,translation:[],source};
-    await updateTrack(item);setShowEdit(false);
-    if(raw.trim())void translate(item,source,false);
+    const unchanged = JSON.stringify(parseLyrics(raw).map(r=>r.text)) === JSON.stringify(rows.map(r=>r.text));
+    const reuse = unchanged && source === track.source && track.translation?.length === rows.length;
+    const item={...track,lyrics:raw,translation:reuse?track.translation:[],source};
+    await updateTrack(item);setEditorRaw(null);setShowEdit(false);
+    if(raw.trim()&&!reuse)void translate(item,source,false);
   }
-  async function importLyrics(e){const f=e.target.files?.[0];e.target.value='';if(f&&track&&!busy){const raw=await f.text();setDraft(raw);await storeLyrics(raw);}}
+  async function importLyrics(e) {
+    const f=e.target.files?.[0];e.target.value='';
+    if(f&&track&&!busy)try{const raw=await f.text();if(activeTrackRef.current?.id===track.id)setEditorRaw(raw);}catch{setMessage('File lirik tidak dapat dibaca.');}
+  }
   const lyricsView=<div className="space-y-2 min-h-20">
     {!rows.length?<p className="text-sm text-slate-400">Tambahkan lirik sendiri atau impor file LRC/TXT. LRC dengan timestamp akan mengikuti musik secara otomatis.</p>:rows.map((row,i)=><div key={i} ref={i===active?currentLine:null} className={`rounded-lg px-3 py-2 ${i===active?'bg-emerald-500/15 border border-emerald-500/30':'border border-transparent'}`}><button disabled={row.time===null} onClick={()=>{if(audio.current&&row.time!==null)audio.current.currentTime=row.time;}} className="text-left w-full disabled:cursor-default">{mode!=='translated'&&<p className={`text-sm whitespace-pre-wrap ${i===active?'text-emerald-200 font-semibold':'text-slate-200'}`}>{row.text}</p>}{mode!=='original'&&<p lang="id" className="text-xs text-slate-400 whitespace-pre-wrap">{track?.translation?.[i] || '—'}</p>}</button></div>)}
   </div>;
@@ -174,13 +186,14 @@ export default function MusicPlayer() {
         <p className="text-xs text-slate-400">Pemutaran selesai: {count}{repeat!=='infinite'?'/'+repeat:''} • Lagu disimpan di browser ini.</p>
       </section>
       <section className="min-w-0 space-y-2">
-        <div className="flex justify-between items-center gap-2 flex-wrap"><h2 className="font-semibold">Lirik & terjemahan</h2><div className="flex gap-1"><button className={btn} disabled={!track||busy} onClick={()=>setShowEdit(v=>!v)}>Edit lirik</button><button className={btn} disabled={!track||busy} onClick={()=>lyricFile.current.click()}>LRC/TXT</button><button className={btn} onClick={()=>setFull(true)} disabled={!rows.length}>Perbesar</button></div></div>
+        <div className="flex justify-between items-center gap-2 flex-wrap"><h2 className="font-semibold">Lirik & terjemahan</h2><div className="flex gap-1"><button className={btn} disabled={!track||busy} onClick={()=>setEditorRaw(track.lyrics||'')}>Editor LRC</button><button className={btn} disabled={!track||busy||!rows.length} onClick={()=>setShowEdit(v=>!v)}>Edit terjemahan</button><button className={btn} disabled={!track||busy} onClick={()=>lyricFile.current.click()}>LRC/TXT</button><button className={btn} onClick={()=>setFull(true)} disabled={!rows.length}>Perbesar</button></div></div>
         <div className="flex gap-2 flex-wrap"><select aria-label="Tampilan lirik" className={inputClass} value={mode} onChange={e=>setMode(e.target.value)}><option value="both">Asli + Indonesia</option><option value="original">Asli</option><option value="translated">Indonesia</option></select><select aria-label="Bahasa sumber" className={inputClass} value={source} onChange={e=>setSource(e.target.value)} disabled={busy}>{langs.map(([v,l])=><option value={v} key={v}>{l}</option>)}{!langs.some(([v])=>v===source)&&<option value={source}>{source}</option>}</select><button className={btn} disabled={!rows.length||busy} onClick={()=>translate(track,source,true)}><Languages className="inline w-4 h-4 mr-1"/>Deteksi & Terjemahkan</button></div>
         {busy&&<p role="status" className="text-xs text-emerald-300">{progress}</p>}
-        {showEdit&&<div className="space-y-2"><textarea aria-label="Lirik asli" className={inputClass+' w-full min-h-28'} placeholder="Tempel lirik atau timestamp LRC di sini" value={draft} onChange={e=>setDraft(e.target.value)} disabled={busy}/><button className={btn} onClick={()=>storeLyrics(draft)} disabled={busy}>Simpan lirik</button><textarea aria-label="Terjemahan manual, satu baris per baris lirik" className={inputClass+' w-full min-h-20'} placeholder="Terjemahan manual (satu baris per lirik)" value={manual} onChange={e=>setManual(e.target.value)}/><button className={btn} disabled={busy||!rows.length} onClick={()=>{const lines=manual.split(/\r?\n/);if(lines.length!==rows.length){setMessage('Jumlah baris terjemahan harus sama dengan lirik.');return;}updateTrack({...track,translation:lines});setShowEdit(false);}}>Simpan terjemahan manual</button></div>}
+        {showEdit&&<div className="space-y-2"><textarea aria-label="Terjemahan manual, satu baris per baris lirik" className={inputClass+' w-full min-h-20'} placeholder="Terjemahan manual (satu baris per lirik)" value={manual} onChange={e=>setManual(e.target.value)}/><button className={btn} disabled={busy||!rows.length} onClick={()=>{const lines=manual.split(/\r?\n/);if(lines.length!==rows.length){setMessage('Jumlah baris terjemahan harus sama dengan lirik.');return;}updateTrack({...track,translation:lines});setShowEdit(false);}}>Simpan terjemahan manual</button></div>}
         {!full&&<div className="max-h-44 overflow-y-auto rounded-lg bg-[#0b0f15] p-2">{lyricsView}</div>}
       </section>
     </div>}
+    {editorRaw!==null&&track&&<LrcEditor key={track.id} initialRaw={editorRaw} title={track.name} playing={playing} position={position} duration={duration} speed={speed} getPosition={()=>audio.current?.currentTime||0} onToggle={toggle} onSeek={seek} onSave={storeLyrics} onClose={()=>setEditorRaw(null)}/>}
     {full&&<div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-[#10141b] p-5 flex flex-col"><div className="flex justify-between items-center"><h2 className="font-semibold truncate">{track?.name} — Lirik</h2><button aria-label="Tutup lirik layar penuh" className={iconBtn} onClick={()=>setFull(false)}><X/></button></div><div className="overflow-y-auto flex-1 max-w-3xl mx-auto w-full mt-4">{lyricsView}</div></div>}
     <div className="max-w-6xl mx-auto px-3 py-2">
       {message&&<p role="status" className="text-xs text-amber-300 truncate" title={message}>{message}</p>}
